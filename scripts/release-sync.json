@@ -1,0 +1,82 @@
+{
+  "fields": [
+    {
+      "path": "tempoch/Cargo.toml",
+      "pattern": "^version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$"
+    },
+    {
+      "path": "tempoch-core/Cargo.toml",
+      "pattern": "^version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$"
+    },
+    {
+      "path": "tempoch-ffi/Cargo.toml",
+      "pattern": "^version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\"$"
+    },
+    {
+      "path": "tempoch/Cargo.toml",
+      "pattern": "^tempoch-core\\s*=\\s*\\{[^\\n]*version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\""
+    },
+    {
+      "path": "tempoch-ffi/Cargo.toml",
+      "pattern": "^tempoch\\s*=\\s*\\{[^\\n]*version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\""
+    },
+    {
+      "path": "tempoch-ffi/Cargo.toml",
+      "pattern": "^tempoch-core\\s*=\\s*\\{[^\\n]*version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\""
+    },
+    {
+      "path": "tempoch-validation/Cargo.toml",
+      "pattern": "^tempoch\\s*=\\s*\\{[^\\n]*version\\s*=\\s*\"(?P<version>\\d+\\.\\d+\\.\\d+)\""
+    },
+    {
+      "path": "tempoch-ffi/src/lib.rs",
+      "pattern": "^\\s+(?P<version>\\d+ \\* 10000 \\+ \\d+ \\* 100 \\+ \\d+) // ",
+      "kind": "abi_expression"
+    },
+    {
+      "path": "tempoch-ffi/src/lib.rs",
+      "pattern": "^\\s+\\d+ \\* 10000 \\+ \\d+ \\* 100 \\+ \\d+ // (?P<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "path": "tempoch-ffi/src/lib.rs",
+      "pattern": "assert_eq!\\(tempoch_ffi_version\\(\\), (?P<version>\\d+)\\);",
+      "kind": "abi"
+    },
+    {
+      "path": "tempoch-ffi/src/lib.rs",
+      "pattern": "Current ABI line: (?P<version>\\d+\\.\\d+\\.\\d+) ->"
+    },
+    {
+      "path": "tempoch-ffi/src/lib.rs",
+      "pattern": "Current ABI line: \\d+\\.\\d+\\.\\d+ -> (?P<version>\\d+)",
+      "kind": "abi"
+    },
+    {
+      "path": "tempoch-ffi/include/tempoch_ffi.h",
+      "pattern": "Current ABI line: (?P<version>\\d+\\.\\d+\\.\\d+) ->"
+    },
+    {
+      "path": "tempoch-ffi/include/tempoch_ffi.h",
+      "pattern": "Current ABI line: \\d+\\.\\d+\\.\\d+ -> (?P<version>\\d+)",
+      "kind": "abi"
+    }
+  ],
+  "cargo_locks": [
+    {
+      "path": "Cargo.lock",
+      "packages": [
+        "tempoch",
+        "tempoch-core",
+        "tempoch-ffi"
+      ]
+    },
+    {
+      "path": "tempoch-ffi/Cargo.lock",
+      "packages": [
+        "tempoch",
+        "tempoch-core",
+        "tempoch-ffi"
+      ]
+    }
+  ]
+}
