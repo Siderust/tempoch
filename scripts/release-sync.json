@@ -50,15 +50,6 @@
       "path": "tempoch-ffi/src/lib.rs",
       "pattern": "Current ABI line: \\d+\\.\\d+\\.\\d+ -> (?P<version>\\d+)",
       "kind": "abi"
-    },
-    {
-      "path": "tempoch-ffi/include/tempoch_ffi.h",
-      "pattern": "Current ABI line: (?P<version>\\d+\\.\\d+\\.\\d+) ->"
-    },
-    {
-      "path": "tempoch-ffi/include/tempoch_ffi.h",
-      "pattern": "Current ABI line: \\d+\\.\\d+\\.\\d+ -> (?P<version>\\d+)",
-      "kind": "abi"
     }
   ],
   "cargo_locks": [
