@@ -11,7 +11,7 @@ typed instants (`Time<S>`, JD, MJD, Unix, GPS) without reimplementing scale-conv
 - `TempochInstant` POD carrier (epoch + scale tag)
 - `TimeScaleId` and `TimeFormatId` C-compatible discriminants
 - `extern "C"` entry points for construction, conversion, and formatting
-- generated header at `include/tempoch_ffi.h`
+- C header at `include/tempoch_ffi.h`
 
 ## C example
 
@@ -34,6 +34,21 @@ use tempoch_ffi::{TempochInstant, TimeScaleId};
 
 // constructed via the C ABI from a Unix timestamp
 let raw = TempochInstant { seconds: 1_700_000_000.0, scale: TimeScaleId::Utc as u32 };
+```
+
+## Updating the C header
+
+Cargo builds generate `tempoch_ffi.h` in the build script's `OUT_DIR`. To
+update the checked-in header after changing the C API, build from the workspace
+root and copy the generated file.
+
+```bash
+set -o pipefail
+package_id=$(cargo metadata --locked --no-deps --format-version 1 |
+  jq -er '.packages[] | select(.name == "tempoch-ffi") | .id')
+out_dir=$(cargo build --locked -p tempoch-ffi --message-format=json |
+  jq -er --arg id "$package_id" 'select(.reason == "build-script-executed" and .package_id == $id) | .out_dir')
+cp "${out_dir:?Missing tempoch-ffi build output}/tempoch_ffi.h" tempoch-ffi/include/
 ```
 
 ## Publishing Policy

@@ -16,41 +16,91 @@ on:
         type: string
       pending_packages:
         description: Space-separated Rust crates still missing from crates.io
-        required: true
+        required: false
         type: string
+      github_release_only:
+        description: Finalize the GitHub Release without uploading crates
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  ffi-soundness:
-    name: Check tagged FFI source
+  select:
+    if: '!inputs.github_release_only'
     runs-on: ubuntu-24.04
+    outputs:
+      rust: ${{ steps.packages.outputs.rust }}
+      ffi: ${{ steps.packages.outputs.ffi }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
-          persist-credentials: false
-      - name: Reject unresolved FFI soundness requirements
+      - name: Select publication stages
+        id: packages
+        env:
+          REQUESTED: ${{ inputs.pending_packages }}
         run: |
-          test -d tempoch-ffi/src
-          status=0
-          grep -rFn 'TODO: justify soundness' tempoch-ffi/src || status=$?
-          if [[ "$status" == 0 ]]; then
-            echo "Resolve the FFI soundness markers before publishing." >&2
-          fi
-          test "$status" == 1
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo 'rust=tempoch-core tempoch'
+            echo 'ffi=tempoch-ffi'
+            exit 0
+          fi >> "$GITHUB_OUTPUT"
+          package_list='^[[:blank:]]*[A-Za-z0-9_-]+([[:blank:]]+[A-Za-z0-9_-]+)*[[:blank:]]*$'
+          [[ "$REQUESTED" =~ $package_list ]]
+          read -r -a packages <<< "$REQUESTED"
+          rust=()
+          ffi=''
+          declare -A seen=()
+          for package in "${packages[@]}"; do
+            [[ ! -v seen[$package] ]]
+            seen[$package]=1
+            case "$package" in
+              tempoch-core|tempoch) rust+=("$package") ;;
+              tempoch-ffi) ffi=$package ;;
+              *) echo "Unexpected package: $package" >&2; exit 1 ;;
+            esac
+          done
+          printf 'rust=%s\nffi=%s\n' "${rust[*]}" "$ffi" >> "$GITHUB_OUTPUT"
 
-  publish:
-    needs: ffi-soundness
-    uses: Siderust/DevOps/.github/workflows/publish-cargo.yml@3d3c9a5e251c249ac904b22f22ccb4e50ad92012
+  publish-rust:
+    needs: select
+    if: needs.select.outputs.rust != ''
+    uses: Siderust/DevOps/.github/workflows/publish-cargo.yml@bb80c9121dfe8e4a0eda571a1963435b0cebdd2b
     with:
       release-branch: main
       rust-toolchain: '1.99.0'
       publication-environment: crates-io
-      allowed-packages: tempoch-core tempoch tempoch-ffi
+      allowed-packages: tempoch-core tempoch
       release-tag: ${{ inputs.release_tag || github.ref_name }}
       recovery-commit: ${{ inputs.release_commit }}
-      pending-packages: ${{ inputs.pending_packages }}
+      pending-packages: ${{ github.event_name == 'workflow_dispatch' && needs.select.outputs.rust || '' }}
     secrets:
       CRATES_IO_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  publish-ffi:
+    needs: [select, publish-rust]
+    if: always() && !cancelled() && needs.select.result == 'success' && needs.select.outputs.ffi != '' && (needs.publish-rust.result == 'success' || needs.publish-rust.result == 'skipped')
+    uses: Siderust/DevOps/.github/workflows/publish-cargo.yml@bb80c9121dfe8e4a0eda571a1963435b0cebdd2b
+    with:
+      release-branch: main
+      rust-toolchain: '1.99.0'
+      publication-environment: crates-io
+      allowed-packages: tempoch-ffi
+      release-tag: ${{ inputs.release_tag || github.ref_name }}
+      recovery-commit: ${{ inputs.release_commit }}
+      pending-packages: ${{ github.event_name == 'workflow_dispatch' && needs.select.outputs.ffi || '' }}
+      check-ffi: tempoch-ffi
+    secrets:
+      CRATES_IO_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  github-release:
+    needs: [select, publish-rust, publish-ffi]
+    if: always() && !cancelled() && (inputs.github_release_only || (needs.select.result == 'success' && (needs.publish-rust.result == 'success' || needs.publish-rust.result == 'skipped') && (needs.publish-ffi.result == 'success' || needs.publish-ffi.result == 'skipped')))
+    permissions:
+      contents: write
+    uses: Siderust/DevOps/.github/workflows/publish-github-release.yml@bb80c9121dfe8e4a0eda571a1963435b0cebdd2b
+    with:
+      devops-ref: bb80c9121dfe8e4a0eda571a1963435b0cebdd2b
+      required-packages: tempoch-core tempoch tempoch-ffi
+      release-tag: ${{ inputs.release_tag || github.ref_name }}
+      recovery-commit: ${{ inputs.release_commit }}
