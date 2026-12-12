@@ -44,8 +44,10 @@ root and copy the generated file.
 
 ```bash
 set -o pipefail
+package_id=$(cargo metadata --locked --no-deps --format-version 1 |
+  jq -er '.packages[] | select(.name == "tempoch-ffi") | .id')
 out_dir=$(cargo build --locked -p tempoch-ffi --message-format=json |
-  jq -r 'select(.reason == "build-script-executed" and (.package_id | contains("#tempoch-ffi@"))) | .out_dir')
+  jq -er --arg id "$package_id" 'select(.reason == "build-script-executed" and .package_id == $id) | .out_dir')
 cp "${out_dir:?Missing tempoch-ffi build output}/tempoch_ffi.h" tempoch-ffi/include/
 ```
 
