@@ -1,14 +1,11 @@
-# Contributing
+# Contributing to tempoch
 
-Use [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/) in English, with optional scopes and breaking-change markers. Preserve the PR title and meaningful body when squash merging.
+Use English [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commits and PR titles. Fill in the organization PR template with the motivation, validation evidence, and any breaking changes or migration steps.
 
-Install `uv tool install commitizen==4.20.1` and use `cz commit` locally. CI validates PR titles.
+Initialize the pinned DevOps submodule with `git submodule update --init --recursive`. Follow the [shared release guide](https://github.com/Siderust/DevOps/blob/3d3c9a5e251c249ac904b22f22ccb4e50ad92012/README.md#local-development-and-releases) to install Commitizen and rehearse a release. Use Rust and Cargo 1.99.0 for release preparation.
 
-Commitizen is the sole supported release-version and changelog generator. Do not edit release version fields or generated changelog sections manually. From a clean release branch with all tags:
+Commitizen determines the release version and generates the changelog. The repository's release hook synchronizes the workspace manifests, internal dependencies, lockfiles, and numeric C ABI metadata. The validation crate has an independent version.
 
-```sh
-cz bump --dry-run --check-consistency
-cz bump --yes --check-consistency
-```
+The shared publication workflow uses the organization secret `CARGO_REGISTRY_TOKEN` to publish `tempoch-core`, `tempoch`, and `tempoch-ffi` in Cargo dependency order. To recover a partial publication, dispatch the workflow from `main` with the original tag, the release commit SHA, and the still-missing package names.
 
-The hook synchronizes explicitly registered workspace manifests, internal dependency constraints, local lockfiles and release metadata to the version chosen by Commitizen. Review the release commit and run the existing release checks before publishing the local tag. If squash merging, recreate the tag on the validated merged commit using `cz version --project --tag`. Existing publication and validation workflows remain in force. Pre-1.0 breaking changes use minor increments.
+Integrate with a merge commit using the Conventional Commit PR title as its subject. GitHub pre-fills this subject, and the push audit validates it along with the other commits introduced to `main`. Preserve the original Commitizen commit on release PRs so the release tag resolves to a commit on `main`.

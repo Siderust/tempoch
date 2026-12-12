@@ -4,23 +4,53 @@ on:
   push:
     tags:
       - "v[0-9]*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Original immutable release tag
+        required: true
+        type: string
+      release_commit:
+        description: Full release commit SHA from the original publication run
+        required: true
+        type: string
+      pending_packages:
+        description: Space-separated Rust crates still missing from crates.io
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
-  publish:
-    name: cargo publish
-    runs-on: ubuntu-latest
+  ffi-soundness:
+    name: Check tagged FFI source
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          fetch-depth: 0   # full history so publish-changed.sh can resolve base tag
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          persist-credentials: false
+      - name: Reject unresolved FFI soundness requirements
+        run: |
+          test -d tempoch-ffi/src
+          status=0
+          grep -rFn 'TODO: justify soundness' tempoch-ffi/src || status=$?
+          if [[ "$status" == 0 ]]; then
+            echo "Resolve the FFI soundness markers before publishing." >&2
+          fi
+          test "$status" == 1
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      # Publishing an FFI crate requires the script's explicit safety confirmation.
-      - name: Publish changed packages
-        run: bash scripts/publish-changed.sh --confirm-ffi
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+  publish:
+    needs: ffi-soundness
+    uses: Siderust/DevOps/.github/workflows/publish-cargo.yml@3d3c9a5e251c249ac904b22f22ccb4e50ad92012
+    with:
+      release-branch: main
+      rust-toolchain: '1.99.0'
+      publication-environment: crates-io
+      allowed-packages: tempoch-core tempoch tempoch-ffi
+      release-tag: ${{ inputs.release_tag || github.ref_name }}
+      recovery-commit: ${{ inputs.release_commit }}
+      pending-packages: ${{ inputs.pending_packages }}
+    secrets:
+      CRATES_IO_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
