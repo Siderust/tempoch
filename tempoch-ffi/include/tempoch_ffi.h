@@ -237,9 +237,7 @@ typedef struct tempoch_utc_t {
 extern "C" {
 #endif // __cplusplus
 
-// Returns the tempoch-ffi ABI version (major*10000 + minor*100 + patch).
-//
-// Current ABI line: 0.11.3 -> 1103
+// Returns the crate version encoded as major × 10,000 + minor × 100 + patch.
  uint32_t tempoch_ffi_version(void);
 
 // J2000.0 epoch as JD(TT) — 2 451 545.0.

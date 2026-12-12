@@ -52,13 +52,28 @@ macro_rules! catch_panic {
 }
 pub(crate) use catch_panic;
 
-/// Returns the tempoch-ffi ABI version (major*10000 + minor*100 + patch).
-///
-/// Current ABI line: 0.11.4 -> 1104
-#[allow(clippy::erasing_op, clippy::identity_op)]
+const fn version_component(value: &str) -> u32 {
+    match u32::from_str_radix(value, 10) {
+        Ok(component) => component,
+        Err(_) => panic!("Cargo package version component must fit in u32"),
+    }
+}
+
+const ABI_VERSION: u32 = {
+    let major = version_component(env!("CARGO_PKG_VERSION_MAJOR"));
+    let minor = version_component(env!("CARGO_PKG_VERSION_MINOR"));
+    let patch = version_component(env!("CARGO_PKG_VERSION_PATCH"));
+    assert!(
+        minor < 100 && patch < 100,
+        "ABI version components must fit in two digits"
+    );
+    major * 10_000 + minor * 100 + patch
+};
+
+/// Returns the crate version encoded as major × 10,000 + minor × 100 + patch.
 #[no_mangle]
 pub extern "C" fn tempoch_ffi_version() -> u32 {
-    0 * 10000 + 11 * 100 + 4 // 0.11.4
+    ABI_VERSION
 }
 
 #[cfg(test)]
@@ -67,7 +82,11 @@ mod tests {
 
     #[test]
     fn version_returns_expected_value() {
-        assert_eq!(tempoch_ffi_version(), 1104);
+        let mut components = env!("CARGO_PKG_VERSION").split(['.', '-', '+']);
+        let major: u32 = components.next().unwrap().parse().unwrap();
+        let minor: u32 = components.next().unwrap().parse().unwrap();
+        let patch: u32 = components.next().unwrap().parse().unwrap();
+        assert_eq!(tempoch_ffi_version(), major * 10_000 + minor * 100 + patch);
     }
 
     // ── Layout tests ──────────────────────────────────────────────────────

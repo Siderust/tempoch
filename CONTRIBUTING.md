@@ -4,7 +4,7 @@ Use English [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0
 
 Initialize the pinned DevOps submodule with `git submodule update --init --recursive`. Follow the [shared release guide](https://github.com/Siderust/DevOps/blob/3d3c9a5e251c249ac904b22f22ccb4e50ad92012/README.md#local-development-and-releases) to install Commitizen and rehearse a release. Use Rust and Cargo 1.99.0 for release preparation.
 
-Commitizen determines the release version and generates the changelog. The repository's release hook synchronizes the workspace manifests, internal dependencies, lockfiles, and numeric C ABI metadata. The validation crate has an independent version.
+Commitizen determines the release version and generates the changelog. Commitizen updates the version fields in the Cargo manifests, including internal dependencies. The shared DevOps hook updates the workspace lockfile. The C ABI version is derived from the FFI crate's Cargo package version at compile time. The validation crate has an independent version.
 
 The shared publication workflow uses the organization secret `CARGO_REGISTRY_TOKEN` to publish `tempoch-core`, `tempoch`, and `tempoch-ffi` in Cargo dependency order. To recover a partial publication, dispatch the workflow from `main` with the original tag, the release commit SHA, and the still-missing package names.
 
