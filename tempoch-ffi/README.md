@@ -38,18 +38,10 @@ let raw = TempochInstant { seconds: 1_700_000_000.0, scale: TimeScaleId::Utc as 
 
 ## Publishing Policy
 
-This crate is not published by default; publish only when C API/ABI changes.
-
-**Manual publish procedure:**
-
-1. Flip `publish = false` to `publish = true` in `Cargo.toml`.
-2. Ensure every `unsafe` block in `src/` carries a `// SAFETY:` rationale comment.
-3. Run `cargo test -p tempoch-ffi --all-features` and `cargo clippy -p tempoch-ffi -- -D warnings`.
-4. Run `cargo publish --manifest-path tempoch/tempoch-ffi/Cargo.toml`.
-5. Revert `publish` back to `false`.
-
-Alternatively, use `scripts/publish-changed.sh --confirm-ffi` from the repo root, which
-enforces the soundness check and skips `publish = false` crates automatically.
+The workspace release publishes this crate through the shared DevOps workflow.
+The tagged FFI source must be free of unresolved soundness markers. Run
+`cargo test -p tempoch-ffi --all-features` and
+`cargo clippy -p tempoch-ffi -- -D warnings` when changing the C API.
 
 ## Related crates
 

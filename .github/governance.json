@@ -1,0 +1,25 @@
+{
+  "changelog": "CHANGELOG.md",
+  "version_fields": [
+    {
+      "file": ".cz.toml",
+      "pattern": "^version[[:space:]]*="
+    },
+    {
+      "file": "tempoch/Cargo.toml",
+      "pattern": "^(version|tempoch|tempoch-core)[[:space:]]*="
+    },
+    {
+      "file": "tempoch-core/Cargo.toml",
+      "pattern": "^(version|tempoch|tempoch-core)[[:space:]]*="
+    },
+    {
+      "file": "tempoch-ffi/Cargo.toml",
+      "pattern": "^(version|tempoch|tempoch-core)[[:space:]]*="
+    },
+    {
+      "file": "tempoch-validation/Cargo.toml",
+      "pattern": "^tempoch[[:space:]]*="
+    }
+  ]
+}
