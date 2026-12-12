@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "tempoch"
-version = "0.11.3"
+version = "0.11.4"
 dependencies = [
  "chrono",
  "serde_json",
@@ -996,7 +996,7 @@ dependencies = [
 
 [[package]]
 name = "tempoch-core"
-version = "0.11.3"
+version = "0.11.4"
 dependencies = [
  "affn",
  "chrono",
@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "tempoch-ffi"
-version = "0.11.3"
+version = "0.11.4"
 dependencies = [
  "cbindgen",
  "chrono",
