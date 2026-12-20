@@ -55,7 +55,7 @@ impl TimeFormat for Unix {
     const NAME: &'static str = "Unix";
 }
 
-/// GPS seconds since 1980-01-06T00:00:00 TAI.
+/// GPS seconds since 1980-01-06T00:00:00 UTC (00:00:19 TAI).
 #[derive(Debug, Copy, Clone)]
 pub struct GPS;
 impl Sealed for GPS {}

@@ -2,9 +2,6 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 
 /// Conversion error surface.
-///
-/// Variants are payload-free in v1 to keep the matrix small; they may carry
-/// context in later phases if a concrete call-site demands it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConversionError {
     /// The active UTC history or policy cannot represent the requested date.

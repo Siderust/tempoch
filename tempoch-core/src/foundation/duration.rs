@@ -4,11 +4,7 @@
 //! Exact-precision duration container.
 //!
 //! [`ExactDuration`] is the canonical duration type for `tempoch`. Its
-//! representation is **deliberately opaque**: today it is backed by a single
-//! `i128` of nanoseconds (range ≈ ±5.4 × 10²¹ yr at 1 ns resolution). A future
-//! internal migration to `i128` attoseconds or another sub-nanosecond
-//! representation is a non-breaking change as long as callers go through the
-//! named accessors (`as_seconds_i64_nanos`, `as_seconds_f64`, …).
+//! representation is opaque. Use named accessors for the signed `i128` nanosecond count.
 //!
 //! # Design choices
 //!
@@ -30,14 +26,6 @@
 //!   `Duration`/`std::time` ergonomics. Use [`ExactDuration::checked_add`] /
 //!   [`ExactDuration::checked_sub`] / [`ExactDuration::checked_neg`] for
 //!   non-panicking callers (FFI, parsers, formal-verification harnesses).
-//!
-//! # Future-proofing
-//!
-//! Because the storage is opaque and the boundary projection
-//! `(seconds: i64, nanos: u32)` is the only serde shape, migrating to a
-//! sub-nanosecond representation is non-breaking; callers requesting
-//! attosecond precision in serde will opt in through a future
-//! `serde-attos` feature.
 
 use core::cmp::Ordering;
 use core::ops::{Add, AddAssign, Neg, Sub, SubAssign};

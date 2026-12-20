@@ -7,7 +7,7 @@
 //! distinct time axis. The [`Scale`] trait is sealed — downstream crates
 //! cannot add new scales.
 //!
-//! * Coordinate scales (`TAI`, `TT`, `TDB`, `TCG`, `TCB`, `UT1`, `UTC`)
+//! * Coordinate scales (`TAI`, `TT`, `TDB`, `TCG`, `TCB`, `ET`, `UT1`, `UTC` and the four GNSS scales)
 //!   implement [`CoordinateScale`] and support raw-axis constructors,
 //!   accessors, and instant arithmetic on `Time<S>`.
 //! * The civil scale `UTC` still does **not** implement [`ContinuousScale`]:
@@ -154,9 +154,8 @@ define_scale!(
 define_scale!(
     /// Universal Time 1 — Earth-rotation time axis.
     ///
-    /// Continuous in SI seconds, but `UT1 ↔ TT` requires a `TimeContext`
-    /// because the mapping depends on the compiled ΔT model (and, in future
-    /// phases, observed-ΔT data).
+    /// This continuous rotation coordinate has a variable rate relative to TAI.
+    /// Conversion uses the ΔT policy and data captured by `TimeContext`.
     ///
     /// # Accuracy and modeling limitations
     ///
@@ -169,16 +168,8 @@ define_scale!(
     ///   interpolation. The default monthly-ΔT path differs from the bundled daily
     ///   IERS-derived path by less than 15 ms over the compiled observed
     ///   overlap, and by less than 0.2 s over the compiled short-range
-    ///   prediction overlap. See
-    ///   [`DELTA_T_PREDICTION_HORIZON_MJD`] for the hard stop.
-    ///
-    /// This model is suitable for archival astronomy and telescope scheduling,
-    /// but **not** for precision geodesy, VLBI, or pulsar timing, which
-    /// require daily IERS EOP (DUT1) solutions. Use
-    /// [`crate::TimeContext::with_builtin_eop`] when you want the most accurate
-    /// bundled UT1 route.
-    ///
-    /// [`DELTA_T_PREDICTION_HORIZON_MJD`]: crate::DELTA_T_PREDICTION_HORIZON_MJD
+    ///   prediction overlap. Check [`crate::TimeContext::horizons`] for actual coverage.
+    ///   Daily mode prefers available EOP and permits monthly fallback.
     UT1 = "UT1"
 );
 
@@ -191,10 +182,7 @@ define_scale!(
     /// used for TDB: numerically `Time<ET>` is identical to `Time<TDB>` within
     /// the documented model accuracy (~10 µs over 1600–2200 TT).
     ///
-    /// Treat this as a SPICE-compatibility *label*, not a new physical
-    /// realization. A future high-precision SPICE-equivalent ET implementation
-    /// can replace the conversion without breaking callers that already use
-    /// `Time<ET>` versus `Time<TDB>`.
+    /// This label does not guarantee agreement with a particular SPICE kernel.
     ET = "ET"
 );
 

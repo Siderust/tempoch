@@ -108,7 +108,7 @@ impl std::error::Error for FreshnessError {}
 /// Capture status for the currently active time-data bundle.
 ///
 /// The returned provenance is the archive-owned
-/// [`TimeDataProvenance`](crate::archive::time::TimeDataProvenance), not a
+/// [`TimeDataProvenance`], not a
 /// second `tempoch` provenance model.
 pub fn time_data_status() -> TimeDataStatus {
     let bundle = active_time_data();
