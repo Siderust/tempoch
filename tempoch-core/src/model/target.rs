@@ -150,8 +150,8 @@ impl<SrcF: TimeFormat> ContextConversionTarget<UTC, SrcF> for MJD {
     }
 }
 
-impl<S1: Scale + InfallibleScaleConvert<S2>, S2: Scale, SrcF: TimeFormat> ConversionTarget<S1, SrcF>
-    for S2
+impl<S1: Scale + InfallibleScaleConvert<S2>, S2: Scale, SrcF: crate::FormatForScale<S2>>
+    ConversionTarget<S1, SrcF> for S2
 {
     type Output = Time<S2, SrcF>;
 
@@ -161,7 +161,7 @@ impl<S1: Scale + InfallibleScaleConvert<S2>, S2: Scale, SrcF: TimeFormat> Conver
     }
 }
 
-impl<S1: Scale + InfallibleScaleConvert<S2>, S2: Scale, SrcF: TimeFormat>
+impl<S1: Scale + InfallibleScaleConvert<S2>, S2: Scale, SrcF: crate::FormatForScale<S2>>
     InfallibleConversionTarget<S1, SrcF> for S2
 {
     #[inline]
@@ -170,7 +170,7 @@ impl<S1: Scale + InfallibleScaleConvert<S2>, S2: Scale, SrcF: TimeFormat>
     }
 }
 
-impl<S1: Scale + ContextScaleConvert<S2>, S2: Scale, SrcF: TimeFormat>
+impl<S1: Scale + ContextScaleConvert<S2>, S2: Scale, SrcF: crate::FormatForScale<S2>>
     ContextConversionTarget<S1, SrcF> for S2
 {
     type Output = Time<S2, SrcF>;
@@ -188,7 +188,7 @@ impl<S1: Scale + ContextScaleConvert<S2>, S2: Scale, SrcF: TimeFormat>
 /// [`TimeContext`] (i.e. UT1 conversions), using a fresh default snapshot.
 macro_rules! default_context_scale_target {
     ($src:ty => $dst:ty) => {
-        impl<SrcF: TimeFormat> ConversionTarget<$src, SrcF> for $dst {
+        impl<SrcF: crate::FormatForScale<$dst>> ConversionTarget<$src, SrcF> for $dst {
             type Output = Time<$dst, SrcF>;
 
             #[inline]
@@ -228,7 +228,7 @@ impl<S: Scale + InfallibleScaleConvert<UTC>, SrcF: TimeFormat> ConversionTarget<
     #[inline]
     fn try_convert(src: Time<S, SrcF>) -> Result<Self::Output, ConversionError> {
         let ctx = TimeContext::new();
-        let utc = src.to_scale::<UTC>();
+        let utc = src.to_j2000s().to_scale::<UTC>();
         utc.to_j2000s().raw_unix_seconds_with(&ctx)?;
         Ok(utc.reinterpret())
     }
@@ -244,7 +244,7 @@ impl<S: Scale + ContextScaleConvert<UTC>, SrcF: TimeFormat> ContextConversionTar
         src: Time<S, SrcF>,
         ctx: &TimeContext,
     ) -> Result<Self::Output, ConversionError> {
-        let utc = src.to_scale_with::<UTC>(ctx)?;
+        let utc = src.to_j2000s().to_scale_with::<UTC>(ctx)?;
         utc.to_j2000s().raw_unix_seconds_with(ctx)?;
         Ok(utc.reinterpret())
     }
@@ -264,7 +264,7 @@ impl<S: Scale + InfallibleScaleConvert<TAI>, SrcF: TimeFormat> InfallibleConvers
 {
     #[inline]
     fn convert(src: Time<S, SrcF>) -> Self::Output {
-        src.to_scale::<TAI>().reinterpret()
+        src.to_j2000s().to_scale::<TAI>().reinterpret()
     }
 }
 
@@ -278,7 +278,7 @@ impl<S: Scale + ContextScaleConvert<TAI>, SrcF: TimeFormat> ContextConversionTar
         src: Time<S, SrcF>,
         ctx: &TimeContext,
     ) -> Result<Self::Output, ConversionError> {
-        Ok(src.to_scale_with::<TAI>(ctx)?.reinterpret())
+        Ok(src.to_j2000s().to_scale_with::<TAI>(ctx)?.reinterpret())
     }
 }
 

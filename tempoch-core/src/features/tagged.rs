@@ -61,7 +61,9 @@ impl<S: Scale, F: TimeFormat> Serialize for TaggedTime<S, F> {
     }
 }
 
-impl<'de, S: Scale + CoordinateScale, F: TimeFormat> Deserialize<'de> for TaggedTime<S, F> {
+impl<'de, S: Scale + CoordinateScale, F: crate::FormatForScale<S>> Deserialize<'de>
+    for TaggedTime<S, F>
+{
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
@@ -133,7 +135,9 @@ impl<S: Scale, F: TimeFormat> Serialize for TaggedPeriod<S, F> {
     }
 }
 
-impl<'de, S: Scale + CoordinateScale, F: TimeFormat> Deserialize<'de> for TaggedPeriod<S, F> {
+impl<'de, S: Scale + CoordinateScale, F: crate::FormatForScale<S>> Deserialize<'de>
+    for TaggedPeriod<S, F>
+{
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
