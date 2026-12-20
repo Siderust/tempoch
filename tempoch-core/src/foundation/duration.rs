@@ -51,6 +51,8 @@ pub const NANOS_PER_SECOND: i128 = 1_000_000_000;
 /// Error type for fallible [`ExactDuration`] operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DurationError {
+    /// Rounding requires a strictly positive quantum.
+    InvalidQuantum,
     /// Arithmetic overflowed the `i128`-nanosecond representation.
     Overflow,
     /// Input scalar was NaN or infinite.
@@ -63,6 +65,7 @@ pub enum DurationError {
 impl core::fmt::Display for DurationError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::InvalidQuantum => f.write_str("expected a positive duration quantum"),
             Self::Overflow => f.write_str("ExactDuration arithmetic overflowed i128 nanoseconds"),
             Self::NonFinite => f.write_str("ExactDuration input was NaN or infinite"),
             Self::NonCanonical => f.write_str(
@@ -179,6 +182,10 @@ impl ExactDuration {
         }
     }
 
+    /// Round the floating-point nanosecond product to nearest, ties away
+    /// from zero. The rounding error is at most 0.5 ns relative to that
+    /// product. Unit conversion and multiplication also round in binary64.
+    /// Above 2^53 ns adjacent integral nanoseconds can coincide.
     /// Build from a `crate::qtty::Quantity<U>` of any time unit. Returns
     /// [`DurationError::NonFinite`] for NaN/inf inputs and
     /// [`DurationError::Overflow`] if the value does not fit in i128 ns.
@@ -188,12 +195,10 @@ impl ExactDuration {
         if !secs.is_finite() {
             return Err(DurationError::NonFinite);
         }
-        // f64 mantissa is 53 bits; for |secs| < 2^53 / 1e9 ≈ 9.0e6 the conversion
-        // is exact. Outside that range we still produce the closest i128 ns
-        // representation; callers needing better precision should construct via
-        // `from_seconds_and_nanos` or `from_nanos`.
-        let nanos_f = secs * (NANOS_PER_SECOND as f64);
-        if nanos_f >= (i128::MAX as f64) || nanos_f <= (i128::MIN as f64) {
+        #[cfg(not(feature = "std"))]
+        use crate::qtty::Real;
+        let nanos_f = (secs * NANOS_PER_SECOND as f64).round();
+        if nanos_f >= i128::MAX as f64 || nanos_f < i128::MIN as f64 {
             return Err(DurationError::Overflow);
         }
         Ok(Self {
@@ -214,16 +219,7 @@ impl ExactDuration {
     /// when the value does not fit in i128 ns.
     #[inline]
     pub fn from_seconds_f64_lossy(seconds: f64) -> Option<Self> {
-        if !seconds.is_finite() {
-            return None;
-        }
-        let nanos_f = seconds * (NANOS_PER_SECOND as f64);
-        if nanos_f >= (i128::MAX as f64) || nanos_f <= (i128::MIN as f64) {
-            return None;
-        }
-        Some(Self {
-            nanos: nanos_f as i128,
-        })
+        Self::try_from_quantity(Second::new(seconds)).ok()
     }
 
     /// Raw signed nanosecond count.
@@ -403,6 +399,7 @@ impl ExactDuration {
     /// rounding / half-to-even). `quantum` must be strictly positive; a
     /// non-positive quantum returns `self` unchanged to avoid surprising
     /// errors in formatting paths.
+    /// Saturates at i128 bounds and ignores nonpositive quanta.
     #[inline]
     pub const fn round_to(self, quantum: ExactDuration) -> Self {
         let q = quantum.nanos;
@@ -414,10 +411,10 @@ impl ExactDuration {
         let div = n / q;
         let rem = n - div * q;
         let abs_rem = if rem < 0 { -rem } else { rem };
-        let half = q / 2;
-        let result = if abs_rem.saturating_mul(2) < q {
+
+        let result = if abs_rem < q - abs_rem {
             div
-        } else if abs_rem.saturating_mul(2) > q {
+        } else if abs_rem > q - abs_rem {
             if n >= 0 {
                 div.saturating_add(1)
             } else {
@@ -425,7 +422,7 @@ impl ExactDuration {
             }
         } else {
             // Exact half — banker's rounding to even.
-            let _ = half;
+
             if div % 2 == 0 {
                 div
             } else if n >= 0 {
@@ -438,8 +435,22 @@ impl ExactDuration {
             nanos: result.saturating_mul(q),
         }
     }
+    /// Checked round to a positive quantum. Rejects saturation.
+    pub fn checked_round_to(self, q: Self) -> Result<Self, DurationError> {
+        if q.nanos <= 0 {
+            return Err(DurationError::InvalidQuantum);
+        }
+        let result = self.round_to(q);
+        // A saturated endpoint cannot itself be a multiple of q:
+        // in that case the nearest in-range endpoint was already reachable.
+        if result.nanos % q.nanos != 0 {
+            return Err(DurationError::Overflow);
+        }
+        Ok(result)
+    }
 
     /// Floor this duration toward negative infinity at `quantum`.
+    /// Saturates at i128 bounds and ignores nonpositive quanta.
     #[inline]
     pub const fn floor_to(self, quantum: ExactDuration) -> Self {
         let q = quantum.nanos;
@@ -454,8 +465,22 @@ impl ExactDuration {
             nanos: floor_div.saturating_mul(q),
         }
     }
+    /// Checked floor to a positive quantum. Rejects saturation.
+    pub fn checked_floor_to(self, q: Self) -> Result<Self, DurationError> {
+        if q.nanos <= 0 {
+            return Err(DurationError::InvalidQuantum);
+        }
+        let result = self.floor_to(q);
+        // A saturated endpoint cannot itself be a multiple of q:
+        // in that case the nearest in-range endpoint was already reachable.
+        if result.nanos % q.nanos != 0 {
+            return Err(DurationError::Overflow);
+        }
+        Ok(result)
+    }
 
     /// Ceil this duration toward positive infinity at `quantum`.
+    /// Saturates at i128 bounds and ignores nonpositive quanta.
     #[inline]
     pub const fn ceil_to(self, quantum: ExactDuration) -> Self {
         let q = quantum.nanos;
@@ -469,6 +494,19 @@ impl ExactDuration {
         Self {
             nanos: ceil_div.saturating_mul(q),
         }
+    }
+    /// Checked ceil to a positive quantum. Rejects saturation.
+    pub fn checked_ceil_to(self, q: Self) -> Result<Self, DurationError> {
+        if q.nanos <= 0 {
+            return Err(DurationError::InvalidQuantum);
+        }
+        let result = self.ceil_to(q);
+        // A saturated endpoint cannot itself be a multiple of q:
+        // in that case the nearest in-range endpoint was already reachable.
+        if result.nanos % q.nanos != 0 {
+            return Err(DurationError::Overflow);
+        }
+        Ok(result)
     }
 }
 
