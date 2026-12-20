@@ -76,7 +76,7 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
             .map(crate::qtty::f64::MilliArcsecond::new),
         dy: lerp_opt(lo.dy.map(|v| v.value()), hi.dy.map(|v| v.value()))
             .map(crate::qtty::f64::MilliArcsecond::new),
-        ut1_observed: lo.ut1_observed && hi.ut1_observed,
+        ut1_observed: lo.ut1_observed && (frac == 0.0 || hi.ut1_observed),
     })
 }
 

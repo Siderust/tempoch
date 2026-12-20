@@ -137,6 +137,7 @@ impl TimeContext {
         self
     }
 
+    /// Whether daily EOP is preferred when available.
     #[inline]
     pub fn uses_daily_eop(&self) -> bool {
         self.eop == EopSource::Builtin
@@ -157,6 +158,7 @@ impl TimeContext {
         crate::model::scale::conversion::context_delta_t(jd_ut1, self)
     }
 
+    /// Whether civil UTC can be extrapolated before 1961.
     pub fn allows_pre_definition_utc(&self) -> bool {
         self.utc_pre_definition
     }

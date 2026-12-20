@@ -58,7 +58,7 @@ pub struct EopValues {
     pub lod: Option<crate::qtty::f64::Millisecond>,
     pub dx: Option<crate::qtty::f64::MilliArcsecond>,
     pub dy: Option<crate::qtty::f64::MilliArcsecond>,
-    /// `true` when both bracketing rows are flagged observed (`I`).
+    /// `true` when every contributing UT1 row is flagged observed (`I`).
     pub ut1_observed: bool,
 }
 
@@ -233,6 +233,12 @@ mod tests {
                 assert_eq!(got.ut1_observed, point.ut1_observed);
                 assert!((got.ut1_minus_utc.value() - point.ut1_minus_utc.value()).abs() < 1e-12);
             }
+            let ctx = crate::TimeContext::with_builtin_eop();
+            assert!(ctx.eop_at(Day::new(50_001.)).unwrap().ut1_observed);
+            assert_eq!(
+                ctx.delta_t_at(Day::new(2_450_002.)).unwrap().1,
+                crate::DeltaTSource::DailyEop { observed: false }
+            );
             let just_before_first = f64::from_bits(50_000.0_f64.to_bits() - 1);
             let just_after_last = f64::from_bits(50_002.0_f64.to_bits() + 1);
             for mjd in [
