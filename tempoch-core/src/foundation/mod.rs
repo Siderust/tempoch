@@ -3,6 +3,7 @@
 
 //! Shared crate foundations used by every domain layer.
 
+#[cfg(feature = "alloc")]
 pub mod constats;
 pub mod duration;
 pub mod error;

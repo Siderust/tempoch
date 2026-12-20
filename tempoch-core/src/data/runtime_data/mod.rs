@@ -63,6 +63,45 @@ mod tests {
         )
     }
 
+    #[test]
+    fn offline_ut1_matches_daily_context() {
+        use crate::portable::{Midnight, OfflineData, Policy};
+        let bundle = eop_fixture_bundle();
+        let rows: Vec<_> = bundle
+            .eop_points()
+            .iter()
+            .map(|point| {
+                let day = Day::new(f64::from(point.mjd));
+                Midnight {
+                    mjd_utc: day,
+                    tai_minus_utc: time_data_tai_minus_utc_mjd_extrapolated(&bundle, day).unwrap(),
+                    ut1_minus_utc: point.ut1_minus_utc,
+                    observed: point.ut1_observed,
+                }
+            })
+            .collect();
+        let offline = OfflineData::new("eop-fixture", &rows).unwrap();
+        with_test_time_data(bundle, || {
+            let ctx = TimeContext::with_builtin_eop();
+            let noon = Day::new(57000.5);
+            let host = ctx.eop_at(noon).unwrap();
+            let sample = offline
+                .at_utc(Day::new(57000.), Second::new(43200.), Policy::ObservedOnly)
+                .unwrap();
+            let utc = Time::<UTC, MJD>::try_new_with(noon, &ctx).unwrap();
+            let (hi, lo) = sample.ut1.raw_seconds_pair();
+            let (tai_hi, tai_lo) = utc.to::<crate::TAI>().raw_seconds_pair();
+            let delta = (hi - tai_hi) + (lo - tai_lo);
+            assert_eq!(sample.observed, host.ut1_observed);
+            assert!(
+                (delta - (host.ut1_minus_utc - rows[1].tai_minus_utc))
+                    .value()
+                    .abs()
+                    < 1e-12
+            );
+        });
+    }
+
     fn bundle_with_timestamp(timestamp: &str) -> TimeDataBundle {
         let bundle = compiled_bundle_owned();
         TimeDataBundle::new(

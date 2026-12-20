@@ -12,7 +12,7 @@ categories = ["science", "date-and-time", "no-std"]
 [features]
 default = ["std"]
 std = ["alloc", "affn/std", "chrono/clock", "chrono/std", "siderust-archive/std"]
-alloc = ["affn/alloc", "chrono/alloc"]
+alloc = ["dep:siderust-archive", "affn/alloc", "chrono/alloc"]
 serde = ["dep:serde", "alloc", "affn/serde"]
 runtime-data-fetch = ["std", "siderust-archive/fetch"]
 
@@ -23,9 +23,9 @@ path = "src/lib.rs"
 [dependencies]
 # `astro` forwards `qtty/astro` (incl. `julian-time`); quantities come via `affn::qtty`.
 affn = { version = "0.12", default-features = false, features = ["astro"] }
-chrono = { version = "0.4", default-features = false }
+chrono = { optional = true, version = "0.4", default-features = false }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
-siderust-archive = { version = "0.2.0", default-features = false, features = ["time"] }
+siderust-archive = { optional = true, version = "0.2.0", default-features = false, features = ["time"] }
 
 [dev-dependencies]
 serde_json = "1"

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
+#![cfg(feature = "alloc")]
+
 //! Smoke tests for the new W3 scale markers (ET, GPST, GST, BDT, QZSST).
 //!
 //! These tests verify the fixed-offset relationships between GNSS system

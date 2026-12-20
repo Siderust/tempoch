@@ -22,7 +22,7 @@ pub enum ConversionError {
     /// The crate can back-extrapolate the first official UTC-TAI segment to
     /// cover older civil labels, but that extrapolation is not historically
     /// defined UTC and is therefore opt-in. Pass a context built with
-    /// [`crate::TimeContext::allow_pre_definition_utc`] to enable it.
+    /// `TimeContext::allow_pre_definition_utc` (alloc builds) to enable it.
     UtcBeforeDefinition,
 }
 

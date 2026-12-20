@@ -1,3 +1,5 @@
+#![cfg(feature = "alloc")]
+
 use chrono::{DateTime, Timelike, Utc};
 use tempoch::qtty::{Minute, Second};
 use tempoch::{ExactDuration, Time, TimeContext, JD, UTC};

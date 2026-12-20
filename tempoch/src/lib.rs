@@ -1,30 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
-//! Public façade over `tempoch-core`.
-//!
-//! The crate root exposes a scale- and format-tagged time model:
-//!
-//! - [`Time<S, F>`] for typed instants (default `F = J2000s`)
-//! - [`Period<S, F>`] for half-open intervals of those instants
-//! - [`TimeSeries<S, F>`] for stepping through those instants
-//! - [`Scale`] markers such as [`TT`], [`TAI`], [`UTC`], and [`UT1`]
-//! - unified conversion targets via `time.to::<Target>()`, `try_to`, and
-//!   `to_with`
-//! - [`constats`] for epoch [`Time`] helpers plus canonical astronomical
-//!   `qtty::Day` / `qtty::Second` facts
-//!
-//! ## `no_std`
-//!
-//! Feature flags match [`tempoch_core`]: default `std` (implies `alloc`),
-//! or `default-features = false, features = ["alloc"]` for a `no_std` + heap
-//! build (including bare-metal targets).
-
+#![cfg_attr(feature = "alloc", doc = include_str!("full-api.md"))]
+#![cfg_attr(
+    not(feature = "alloc"),
+    doc = "Core-only time arithmetic and conversions. See [`portable`] and [`ExactDuration`]."
+)]
 #![cfg_attr(not(feature = "std"), no_std)]
 
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+pub use tempoch_core::portable;
+#[cfg(feature = "alloc")]
 pub use tempoch_core::{
     assert_time_data_fresh, complement_within, constats, delta_t_seconds,
     delta_t_seconds_extrapolated, eop, gps_epoch_jd_tai, gps_epoch_jd_utc, gps_epoch_tai,
@@ -42,6 +30,10 @@ pub use tempoch_core::{
     TDB_TT_MODEL_HIGH_ACCURACY_END_JD_DAY, TDB_TT_MODEL_HIGH_ACCURACY_START_JD_DAY, TT,
     TT_MINUS_TAI, UNIX_EPOCH_JD_DAY, UT1, UTC, UTC_DEFINED_FROM_MJD_DAY,
 };
+#[cfg(not(feature = "alloc"))]
+pub use tempoch_core::{
+    ConversionError, DurationError, ExactDuration, Scale, TAI, TT, TT_MINUS_TAI, UT1,
+};
 
 #[cfg(feature = "std")]
 pub use tempoch_core::TimeDataError;
@@ -50,6 +42,7 @@ pub use tempoch_core::TimeDataError;
 pub use tempoch_core::qtty;
 
 /// Historical name for [`Time<S, F>`] after the format-parameter merge.
+#[cfg(feature = "alloc")]
 pub type EncodedTime<S, F> = Time<S, F>;
 #[cfg(feature = "runtime-data-fetch")]
 pub use tempoch_core::{

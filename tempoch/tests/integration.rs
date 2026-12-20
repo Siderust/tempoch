@@ -1,3 +1,5 @@
+#![cfg(feature = "alloc")]
+
 use chrono::{DateTime, NaiveDate};
 #[cfg(feature = "serde")]
 use serde_json::json;

@@ -40,7 +40,7 @@ pub(crate) const JD_MINUS_MJD: Day = Day::new(2_400_000.5);
 /// This is a pure SI-second offset between two coordinate scales, not an
 /// instant; it is intentionally kept as a [`crate::qtty::Second`] for algebraic
 /// use in scale conversions.
-pub const TT_MINUS_TAI: Second = Second::new(32.184);
+pub use crate::portable::TT_MINUS_TAI;
 
 /// Civil UTC Unix epoch JD value: `1970-01-01T00:00:00 UTC`.
 pub const UNIX_EPOCH_JD_DAY: Day = Day::new(2_440_587.5);
