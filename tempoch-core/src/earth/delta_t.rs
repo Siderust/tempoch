@@ -326,7 +326,7 @@ pub(crate) fn delta_t_seconds_from_modern_points(
         delta_t_table(jd_ut)
     } else {
         interpolate_modern_delta_t_points(modern_points, mjd)
-            .expect("runtime modern Delta T interpolation requires in-range MJD")
+            .ok_or(ConversionError::Ut1HorizonExceeded)?
     })
 }
 

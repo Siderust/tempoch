@@ -119,8 +119,15 @@ pub fn time_data_status() -> TimeDataStatus {
 /// provenance record.
 pub fn assert_fresh(now: DateTime<Utc>, max_age: chrono::Duration) -> Result<(), FreshnessError> {
     let status = time_data_status();
-    let fetched = status
-        .provenance
+    check_age(&status.provenance, now, max_age)
+}
+
+pub(crate) fn check_age(
+    provenance: &TimeDataProvenance,
+    now: DateTime<Utc>,
+    max_age: chrono::Duration,
+) -> Result<(), FreshnessError> {
+    let fetched = provenance
         .fetched_at()
         .ok_or(FreshnessError::MissingTimestamp)?;
     let age = now.signed_duration_since(fetched);

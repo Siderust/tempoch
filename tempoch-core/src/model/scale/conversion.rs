@@ -3,11 +3,8 @@
 
 //! Scale conversion matrix.
 
-use crate::data::runtime_data::{
-    active_time_data, time_data_delta_t, time_data_tai_minus_utc_mjd_extrapolated,
-};
+use crate::data::runtime_data::{time_data_delta_t, time_data_tai_minus_utc_mjd_extrapolated};
 use crate::earth::context::TimeContext;
-use crate::earth::delta_t::delta_t_seconds;
 use crate::encoding::{
     day_to_j2000_seconds, j2000_seconds_to_day, jd_to_julian_centuries, jd_to_mjd,
 };
@@ -19,6 +16,7 @@ use crate::model::scale::{Scale, BDT, ET, GPST, GST, QZSST, TAI, TCB, TCG, TDB, 
 #[cfg(not(feature = "std"))]
 use crate::qtty::Transcendental;
 use crate::qtty::{self, Day, Second};
+use crate::DeltaTSource;
 use affn::algebra::{AffineMap1, Space, SplitPoint1, SplitQuantity};
 
 #[derive(Debug, Copy, Clone)]
@@ -281,25 +279,53 @@ utc_through_tai!(TCG);
 utc_through_tai!(TCB);
 
 #[inline]
-fn context_delta_t(jd_ut1: Day, ctx: &TimeContext) -> Result<Second, ConversionError> {
-    let data = active_time_data();
-    let mut mjd_utc = jd_to_mjd(jd_ut1);
-    for _ in 0..2 {
-        let Some(eop) = ctx.eop_at(mjd_utc) else {
-            return time_data_delta_t(data.as_ref(), jd_ut1).or_else(|_| delta_t_seconds(jd_ut1));
-        };
-        mjd_utc = jd_to_mjd(jd_ut1 - eop.ut1_minus_utc.to::<qtty::unit::Day>());
+pub(crate) fn context_delta_t(
+    jd_ut1: Day,
+    ctx: &TimeContext,
+) -> Result<(Second, DeltaTSource), ConversionError> {
+    if !jd_ut1.is_finite() {
+        return Err(ConversionError::NonFinite);
     }
-
-    if let Some(eop) = ctx.eop_at(mjd_utc) {
-        if let Some(tai_minus_utc) =
-            time_data_tai_minus_utc_mjd_extrapolated(ctx.time_data(), mjd_utc)
-        {
-            return Ok(TT_MINUS_TAI + tai_minus_utc - eop.ut1_minus_utc);
+    let data = ctx.time_data();
+    let mjd = jd_to_mjd(jd_ut1);
+    let mut utc = mjd;
+    for step in 0..=2 {
+        let Some(eop) = ctx.eop_at(utc) else { break };
+        if !eop.ut1_minus_utc.is_finite() {
+            return Err(ConversionError::NonFinite);
         }
+        if step == 2 {
+            let offset = time_data_tai_minus_utc_mjd_extrapolated(data, utc)
+                .ok_or(ConversionError::Ut1HorizonExceeded)?;
+            let dt = TT_MINUS_TAI + offset - eop.ut1_minus_utc;
+            if !dt.is_finite() {
+                return Err(ConversionError::NonFinite);
+            }
+            return Ok((
+                dt,
+                DeltaTSource::DailyEop {
+                    observed: eop.ut1_observed,
+                },
+            ));
+        }
+        utc = mjd - eop.ut1_minus_utc.to::<qtty::unit::Day>();
     }
-
-    time_data_delta_t(data.as_ref(), jd_ut1).or_else(|_| delta_t_seconds(jd_ut1))
+    let dt = time_data_delta_t(data, jd_ut1)?;
+    if !dt.is_finite() {
+        return Err(ConversionError::NonFinite);
+    }
+    let source = if data
+        .modern_delta_t_points()
+        .first()
+        .is_some_and(|p| mjd.value() >= p.0)
+    {
+        DeltaTSource::Monthly {
+            observed: mjd.value() <= data.modern_delta_t_observed_end_mjd(),
+        }
+    } else {
+        DeltaTSource::Historical
+    };
+    Ok((dt, source))
 }
 
 impl ContextScaleConvert<TT> for UT1 {
@@ -313,7 +339,7 @@ impl ContextScaleConvert<TT> for UT1 {
         if !src.is_finite() {
             return Err(ConversionError::NonFinite);
         }
-        let dt = context_delta_t(j2000_seconds_to_day::<JD>(src), ctx)?;
+        let (dt, _) = context_delta_t(j2000_seconds_to_day::<JD>(src), ctx)?;
         Ok(add_constant(src_hi, src_lo, dt))
     }
 }
@@ -331,7 +357,7 @@ impl ContextScaleConvert<UT1> for TT {
         }
         let mut ut1 = src;
         for _ in 0..3 {
-            let dt = context_delta_t(j2000_seconds_to_day::<JD>(ut1), ctx)?;
+            let (dt, _) = context_delta_t(j2000_seconds_to_day::<JD>(ut1), ctx)?;
             ut1 = src - dt;
         }
         Ok(normalize_pair(ut1.value(), 0.0))

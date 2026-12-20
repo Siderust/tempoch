@@ -9,6 +9,14 @@ use crate::earth::eop::EopValues;
 use crate::qtty::{Day, Second};
 use alloc::sync::Arc;
 
+/// Effective TT − UT1 model at a requested UT1 epoch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeltaTSource {
+    Historical,
+    Monthly { observed: bool },
+    DailyEop { observed: bool },
+}
+
 /// Explicit, immutable context for conversions that need one.
 ///
 /// A `TimeContext` snapshots the active time-data bundle at construction time
@@ -34,7 +42,11 @@ use alloc::sync::Arc;
 /// The builtin EOP is only consulted inside the captured bundle's coverage;
 /// outside of that range the monthly ΔT path applies unchanged. Construct a
 /// fresh context after refreshing the active bundle if you want to use the
-/// updated runtime data.
+/// updated runtime data. Age never triggers a refresh or changes the model.
+/// Call [Self::assert_fresh] before processing to enforce an age limit.
+/// Daily mode permits monthly fallback for gaps or absent EOP. Both modes
+/// accept predictions up to the snapshot horizon and use historical models
+/// before the monthly series. No extrapolation past the last ΔT row.
 #[derive(Debug, Clone)]
 pub struct TimeContext {
     data: Arc<TimeDataBundle>,
@@ -48,7 +60,7 @@ enum EopSource {
     /// pre-EOP tempoch releases).
     #[default]
     None,
-    /// Consult the compiled daily IERS `finals2000A.all` series when the
+    /// Consult the captured daily IERS `finals2000A.all` series when the
     /// requested epoch is within coverage, and fall back to the monthly ΔT
     /// series otherwise.
     Builtin,
@@ -80,7 +92,7 @@ impl TimeContext {
         Self::snapshot(EopSource::None)
     }
 
-    /// Construct a context that prefers the compiled daily IERS
+    /// Construct a context that prefers the captured daily IERS
     /// `finals2000A.all` series for UT1 conversions when the epoch is
     /// within its coverage window.
     ///
@@ -92,7 +104,8 @@ impl TimeContext {
     }
 
     #[inline]
-    pub(crate) fn time_data(&self) -> &TimeDataBundle {
+    /// Archive identity, checksums, UTC segments, monthly and daily coverage.
+    pub fn time_data(&self) -> &TimeDataBundle {
         self.data.as_ref()
     }
 
@@ -125,7 +138,26 @@ impl TimeContext {
     }
 
     #[inline]
-    pub(crate) fn allows_pre_definition_utc(&self) -> bool {
+    pub fn uses_daily_eop(&self) -> bool {
+        self.eop == EopSource::Builtin
+    }
+    /// Check the captured Archive timestamp against a caller-supplied UTC clock.
+    pub fn assert_fresh(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+        max_age: chrono::Duration,
+    ) -> Result<(), crate::FreshnessError> {
+        crate::data::status::check_age(self.data.provenance(), now, max_age)
+    }
+    /// Evaluate TT − UT1 in seconds at a UT1 Julian day using the conversion policy.
+    pub fn delta_t_at(
+        &self,
+        jd_ut1: Day,
+    ) -> Result<(Second, DeltaTSource), crate::ConversionError> {
+        crate::model::scale::conversion::context_delta_t(jd_ut1, self)
+    }
+
+    pub fn allows_pre_definition_utc(&self) -> bool {
         self.utc_pre_definition
     }
     /// TAI − UTC at a native UTC instant, using this context's captured history.
