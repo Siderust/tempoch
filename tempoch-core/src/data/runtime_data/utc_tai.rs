@@ -194,7 +194,7 @@ fn utc_offset_at_seconds(utc: SecondsSplit, segment: UtcTaiSegment) -> Second {
     let reference = day_to_j2000_seconds::<MJD>(Day::new(segment.reference_mjd));
     let days = utc.difference(SecondsSplit::from_quantity(reference))
         / Day::one().to::<qtty::unit::Second>();
-    Second::new(segment.base.value()) + Second::new(segment.slope_seconds_per_day) * days.value()
+    segment.base + Second::new(segment.slope_seconds_per_day) * days.value()
 }
 
 fn tai_at_midnight(mjd: Day, segment: UtcTaiSegment) -> SecondsSplit {
@@ -207,7 +207,7 @@ fn utc_seconds_in_segment(tai: SecondsSplit, segment: UtcTaiSegment) -> SecondsS
     let drift_rate = Second::new(segment.slope_seconds_per_day)
         .to::<qtty::unit::Day>()
         .value();
-    let uncorrected = tai.sub_quantity(Second::new(segment.base.value()));
+    let uncorrected = tai.sub_quantity(segment.base);
     // t = u + base + k (u - reference), hence
     // u = (t - base) - k/(1+k) * (t - base - reference).
     // Only the small drift correction is multiplied, not the large coordinate.
@@ -237,7 +237,7 @@ fn is_positive_leap(segment: UtcTaiSegment, next: UtcTaiSegment) -> bool {
         && segment.slope_seconds_per_day == 0.0
         && next.slope_seconds_per_day == 0.0
         && segment.base == segment.base.floor()
-        && Second::new((next.base - segment.base).value()) == Second::one()
+        && next.base - segment.base == Second::one()
 }
 
 fn locate_utc_region(

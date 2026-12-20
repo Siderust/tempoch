@@ -28,9 +28,8 @@ mod tests {
     use crate::archive::time::TimeDataError as InternalDataError;
     use crate::archive::time::{EopPoint, TimeDataBundle, TimeDataProvenance};
     use crate::format::{JulianDate, Unix, JD, MJD};
-    use crate::qtty::{Day, Second};
+    use crate::qtty::{Arcsecond, Day, Millisecond, Second};
     use crate::{Time, TimeContext, TT, UT1, UTC};
-    use archive_qtty::{Arcsecond, Millisecond, Second as ArchiveSecond};
     use chrono::DateTime;
 
     fn compiled_bundle_owned() -> TimeDataBundle {
@@ -49,7 +48,7 @@ mod tests {
                 nutation_observed: true,
                 pm_xp: Some(Arcsecond::new(0.1)),
                 pm_yp: Some(Arcsecond::new(0.1)),
-                ut1_minus_utc: ArchiveSecond::new(0.3),
+                ut1_minus_utc: Second::new(0.3),
                 lod: Some(Millisecond::new(1.0)),
                 dx: None,
                 dy: None,
@@ -76,7 +75,7 @@ mod tests {
                 Midnight {
                     mjd_utc: day,
                     tai_minus_utc: time_data_tai_minus_utc_mjd_extrapolated(&bundle, day).unwrap(),
-                    ut1_minus_utc: Second::new(point.ut1_minus_utc.value()),
+                    ut1_minus_utc: point.ut1_minus_utc,
                     observed: point.ut1_observed,
                 }
             })
@@ -206,7 +205,7 @@ mod tests {
         let base_ut1_seconds = 0.3_f64;
         let mut modified_eop = base.eop_points().to_vec();
         if let Some(p) = modified_eop.iter_mut().find(|p| p.mjd == 57_000) {
-            p.ut1_minus_utc = ArchiveSecond::new(p.ut1_minus_utc.value() + 0.5);
+            p.ut1_minus_utc = Second::new(p.ut1_minus_utc.value() + 0.5);
         }
         let overridden = TimeDataBundle::new(
             base.utc_tai_segments().to_vec(),
@@ -261,7 +260,7 @@ mod tests {
             let mut eop_points = baseline.eop_points().to_vec();
             {
                 let p = eop_points.iter_mut().find(|p| p.mjd == 57_000).unwrap();
-                p.ut1_minus_utc = ArchiveSecond::new(p.ut1_minus_utc.value() + 0.5);
+                p.ut1_minus_utc = Second::new(p.ut1_minus_utc.value() + 0.5);
             }
             let overridden = TimeDataBundle::new(
                 baseline.utc_tai_segments().to_vec(),
@@ -321,7 +320,7 @@ mod tests {
             .iter()
             .position(|segment| segment.start_mjd <= 60_000 && segment.end_mjd.is_none())
             .unwrap();
-        segments[segment].base = ArchiveSecond::new(segments[segment].base.value() + 1.0);
+        segments[segment].base = Second::new(segments[segment].base.value() + 1.0);
         let bundle = TimeDataBundle::new(
             segments,
             bundle.modern_delta_t_points().to_vec(),
@@ -368,7 +367,7 @@ mod tests {
                 .iter()
                 .position(|segment| segment.start_mjd <= 60_000 && segment.end_mjd.is_none())
                 .unwrap();
-            segments[segment].base = ArchiveSecond::new(segments[segment].base.value() + 1.0);
+            segments[segment].base = Second::new(segments[segment].base.value() + 1.0);
             let overridden = TimeDataBundle::new(
                 segments,
                 baseline.modern_delta_t_points().to_vec(),
