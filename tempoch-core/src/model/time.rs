@@ -175,9 +175,42 @@ impl<S: Scale, F: TimeFormat> Time<S, F> {
         }
     }
 
-    /// Same instant, different format tag (zero cost).
+    /// Change the format tag without arithmetic or scale conversion.
+    ///
+    /// | Scale | J2000s | JD, MJD | Unix | GPS seconds |
+    /// |---|---|---|---|---|
+    /// | UTC | yes | civil, fallible | fallible | no |
+    /// | TAI | yes | yes | no | yes |
+    /// | TT, UT1, TDB, TCB, TCG, ET | yes | yes | no | no |
+    /// | GPST, GST, BDT, QZSST | yes | yes | no | no |
+    ///
+    /// GPS seconds are a TAI-based encoding. Use [Self::to] with GPS or
+    /// [Self::try_to] with Unix to convert scales as well. When changing
+    /// scale, call [Self::to_j2000s] first if the destination cannot keep
+    /// the current tag. UTC civil days use 86400 nominal seconds and
+    /// [Self::try_raw_with] rejects leap seconds.
+    ///
+    /// ```compile_fail
+    /// use tempoch_core::{Time, TT, Unix};
+    /// let _ = Time::<TT>::new(0.).reinterpret::<Unix>();
+    /// ```
+    /// ```compile_fail
+    /// use tempoch_core::{Time, GPST, GPS};
+    /// let _ = Time::<GPST>::new(0.).reinterpret::<GPS>();
+    /// ```
+    /// ```compile_fail
+    /// use tempoch_core::{Time, TAI, TT, GPS};
+    /// let _ = Time::<TAI,GPS>::new(0.).to::<TT>();
+    /// ```
+    /// ```
+    /// use tempoch_core::{Time, GPST, JD, GPS, TAI};
+    /// let t = Time::<GPST>::new(1.25);
+    /// assert_eq!(t.reinterpret::<JD>().to_j2000s(), t);
+    /// let gps: Time<TAI,GPS> = t.to::<GPS>();
+    /// assert_eq!(gps.to_j2000s().to::<GPST>(), t);
+    /// ```
     #[inline]
-    pub fn reinterpret<G: TimeFormat>(self) -> Time<S, G> {
+    pub fn reinterpret<G: FormatForScale<S>>(self) -> Time<S, G> {
         Time {
             instant: self.instant,
             _fmt: PhantomData,
@@ -187,7 +220,10 @@ impl<S: Scale, F: TimeFormat> Time<S, F> {
     /// SI J2000-second tagged view of the same instant.
     #[inline]
     pub fn to_j2000s(self) -> Time<S, J2000s> {
-        self.reinterpret()
+        Time {
+            instant: self.instant,
+            _fmt: PhantomData,
+        }
     }
 
     #[inline]
@@ -470,6 +506,7 @@ impl<S: Scale, F: TimeFormat> Time<S, F> {
     pub fn to_scale<S2: Scale>(self) -> Time<S2, F>
     where
         S: InfallibleScaleConvert<S2>,
+        F: FormatForScale<S2>,
     {
         let (hi, lo) = self.split_seconds();
         // Unbounded period endpoints retain their order on every continuous
@@ -487,6 +524,7 @@ impl<S: Scale, F: TimeFormat> Time<S, F> {
     pub fn to_scale_with<S2: Scale>(self, ctx: &TimeContext) -> Result<Time<S2, F>, ConversionError>
     where
         S: ContextScaleConvert<S2>,
+        F: FormatForScale<S2>,
     {
         let (hi, lo) = self.split_seconds();
         let (new_hi, new_lo) = <S as ContextScaleConvert<S2>>::convert_with(hi, lo, ctx)?;
@@ -551,7 +589,10 @@ impl<S: CoordinateScale, F: TimeFormat> Time<S, F> {
     }
 
     #[inline]
-    pub fn mean(self, other: Self) -> Self {
+    pub fn mean(self, other: Self) -> Self
+    where
+        F: FormatForScale<S>,
+    {
         let t = self.to_j2000s() + ((other.to_j2000s() - self.to_j2000s()) * 0.5);
         t.reinterpret()
     }
