@@ -6,35 +6,30 @@ C-compatible ABI bridge for [`tempoch`](https://github.com/Siderust/tempoch) —
 conversion functions so C and C++ consumers can construct, inspect, and convert `tempoch`
 typed instants (`Time<S>`, JD, MJD, Unix, GPS) without reimplementing scale-conversion logic.
 
-## Highlights
+## Interchange
 
-- `TempochInstant` POD carrier (epoch + scale tag)
-- `TimeScaleId` and `TimeFormatId` C-compatible discriminants
-- `extern "C"` entry points for construction, conversion, and formatting
-- C header at `include/tempoch_ffi.h`
-
-## C example
+Keep both words of `tempoch_time_t` and the separate scale discriminant.
+Pass the same live context to civil operations. A null context captures
+the active data separately on each call. UTC uses the continuous TAI axis
+internally. The calendar carrier uses Gregorian fields, second 60 for a
+validated positive leap and a separate nanosecond field below one billion.
+Scalar formats and differences return a rounded double. Unix and UTC
+JD/MJD cannot encode leap seconds. Period carriers are half-open TT MJD
+bounds. A reversed range, NaN or invalid tag fails validation.
 
 ```c
 #include "tempoch_ffi.h"
 
-TempochInstant t;
-tempoch_from_unix(1_700_000_000.0, &t);
-
-TempochInstant t_tai;
-if (tempoch_to_tai(&t, &t_tai) == TEMPOCH_OK) {
-    /* t_tai holds the same instant in TAI */
+tempoch_status_t to_tt(tempoch_time_t tai, tempoch_time_t *tt) {
+    return tempoch_time_scale_convert(tai, TEMPOCH_SCALE_TAG_T_TAI,
+                                     TEMPOCH_SCALE_TAG_T_TT, NULL, tt);
 }
 ```
 
-## Rust example
-
-```rust,no_run
-use tempoch_ffi::{TempochInstant, TimeScaleId};
-
-// constructed via the C ABI from a Unix timestamp
-let raw = TempochInstant { seconds: 1_700_000_000.0, scale: TimeScaleId::Utc as u32 };
-```
+Check for `TEMPOCH_STATUS_T_OK` before using the output. Rust callers
+can use `tempoch::tagged::TaggedTime` with a binary64-preserving codec
+or `tempoch::tagged::UtcScalar::encode_lossy` with an immutable history
+identifier for civil scalar interchange (feature `serde`).
 
 ## Updating the C header
 

@@ -36,9 +36,15 @@ where
     where
         Ser: Serializer,
     {
-        self.try_raw_with(&TimeContext::new())
-            .map_err(serde::ser::Error::custom)?
-            .serialize(serializer)
+        let raw = self
+            .try_raw_with(&TimeContext::new())
+            .map_err(serde::ser::Error::custom)?;
+        if !raw.is_finite() {
+            return Err(serde::ser::Error::custom(
+                "nonfinite scalar cannot be transported",
+            ));
+        }
+        raw.serialize(serializer)
     }
 }
 
@@ -206,8 +212,7 @@ mod tests {
                 time.try_raw_with(&TimeContext::new()).unwrap().value(),
                 value
             );
-            // JSON cannot represent infinity, matching the existing serializer behavior.
-            assert_eq!(serde_json::to_value(time).unwrap(), serde_json::Value::Null);
+            assert!(serde_json::to_value(time).is_err());
         }
         assert!(Time::<S, F>::deserialize(F64Deserializer::<ValueError>::new(f64::NAN)).is_err());
     }

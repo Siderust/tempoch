@@ -27,6 +27,9 @@ pub struct TempochUtc {
 
 impl TempochUtc {
     pub(crate) fn into_chrono(self) -> Option<chrono::DateTime<Utc>> {
+        if self.nanosecond >= 1_000_000_000 {
+            return None;
+        }
         let date = NaiveDate::from_ymd_opt(self.year, self.month as u32, self.day as u32)?;
         let (second, nanosecond) = if self.second == 60 {
             (59_u32, self.nanosecond.checked_add(1_000_000_000)?)

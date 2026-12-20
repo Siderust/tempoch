@@ -146,7 +146,7 @@ typedef struct tempoch_context_t tempoch_context_t;
 // - `lod_milliseconds` — excess length-of-day (milliseconds of time).
 // - `dx_milliarcsec` / `dy_milliarcsec` — IAU 2000A celestial-pole offsets
 //   (milliarcseconds).
-// - `ut1_observed` — `1` when both bracketing rows carry observed (`I`) data.
+// - `ut1_observed` — `1` when the exact row or both interpolated rows carry observed (`I`) data.
 //
 typedef struct tempoch_eop_values_t {
   // UTC MJD of the interpolation result.
@@ -163,11 +163,16 @@ typedef struct tempoch_eop_values_t {
   double dx_milliarcsec;
   // ΔY celestial-pole offset (milliarcseconds). `NaN` if absent.
   double dy_milliarcsec;
-  // Non-zero when both bracketing rows carry observed (`I`) data.
+  // Non-zero when the exact row or both interpolated rows carry observed (`I`) data.
   uint8_t ut1_observed;
 } tempoch_eop_values_t;
 
 // Split J2000-second instant on a scale-specific axis.
+// Keep both words and supply the matching scale separately. Scalar
+// output explicitly projects to binary64 and can discard the residual.
+// A null context captures active history for that call. Reuse a live
+// context across civil calls to pin the mapping. Check status before
+// reading output. Civil labels have nanosecond resolution.
 typedef struct tempoch_time_t {
   // High part of the compensated J2000-second pair.
   double hi_seconds;
@@ -199,9 +204,9 @@ typedef struct tempoch_period_mjd_t {
   double end_mjd;
 } tempoch_period_mjd_t;
 
-// Validity horizons of the active time-data bundle, in MJD (UTC days).
+// Validity horizons of the active time-data bundle, in MJD (UTC for EOP, UT1 for ΔT).
 //
-// EOP horizon fields are `NaN` when no EOP data is loaded.
+// EOP or ΔT horizon fields are `NaN` when the corresponding series is empty.
 typedef struct TempochDataHorizons {
   // First MJD covered by the EOP series, or `NaN` when no EOP is loaded.
   double eop_start_mjd;
@@ -375,7 +380,7 @@ tempoch_status_t tempoch_period_mjd_new(double start_mjd,
                                         double end_mjd,
                                         struct tempoch_period_mjd_t *out);
 
-// Compute the duration of a period in days (end − start).
+// Duration in days. Malformed bounds yield NaN, equal bounds yield zero.
  double tempoch_period_mjd_duration_days(struct tempoch_period_mjd_t period);
 
 // Compute the duration of a period as a `QttyQuantity` in days.

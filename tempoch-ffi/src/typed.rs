@@ -101,6 +101,11 @@ impl TempochFormatTag {
 }
 
 /// Split J2000-second instant on a scale-specific axis.
+/// Keep both words and supply the matching scale separately. Scalar
+/// output explicitly projects to binary64 and can discard the residual.
+/// A null context captures active history for that call. Reuse a live
+/// context across civil calls to pin the mapping. Check status before
+/// reading output. Civil labels have nanosecond resolution.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TempochTime {
@@ -650,6 +655,9 @@ pub unsafe extern "C" fn tempoch_time_add_seconds(
             Ok(v) => v,
             Err(status) => return status,
         };
+        if !(value.hi_seconds + value.lo_seconds + seconds.value()).is_finite() {
+            return TempochStatus::ConversionFailed;
+        }
         match Time::<TT>::try_from_raw_j2000_seconds_split(
             Second::new(value.hi_seconds),
             Second::new(value.lo_seconds),
@@ -696,7 +704,12 @@ pub unsafe extern "C" fn tempoch_time_difference_seconds(
         };
         // SAFETY: `out` was checked for null and the function safety contract
         // requires it to point to writable `f64` storage.
-        unsafe { *out = (lhs_time - rhs_time).value() };
+        let difference = (lhs_time - rhs_time).value();
+        if !difference.is_finite() {
+            return TempochStatus::ConversionFailed;
+        }
+        // SAFETY: out is non-null and writable by the caller contract.
+        unsafe { *out = difference };
         TempochStatus::Ok
     })
 }
@@ -1075,6 +1088,44 @@ mod tests {
                 TempochStatus::Ok
             );
             assert!((encoded - raw).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn explicit_leap_second_carrier() {
+        let mut label = TempochUtc {
+            year: 2016,
+            month: 12,
+            day: 31,
+            hour: 23,
+            minute: 59,
+            second: 59,
+            nanosecond: 1_000_000_000,
+        };
+        let mut raw = TempochTime {
+            hi_seconds: 0.,
+            lo_seconds: 0.,
+        };
+        // SAFETY: the two output variables are writable for each call.
+        unsafe {
+            assert_eq!(
+                tempoch_time_from_civil(label, ptr::null(), &mut raw),
+                TempochStatus::ConversionFailed
+            );
+            label.second = 60;
+            label.nanosecond = 1;
+            assert_eq!(
+                tempoch_time_from_civil(label, ptr::null(), &mut raw),
+                TempochStatus::Ok
+            );
+            let rust = Time::<UTC>::parse_rfc3339("2016-12-31T23:59:60.000000001Z").unwrap();
+            assert_eq!(split_time::<UTC>(raw).unwrap(), rust);
+            let mut out = utc_j2000();
+            assert_eq!(
+                tempoch_time_to_civil(raw, ptr::null(), &mut out),
+                TempochStatus::Ok
+            );
+            assert_eq!((out.second, out.nanosecond), (60, 1));
         }
     }
 
