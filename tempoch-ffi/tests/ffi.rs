@@ -256,3 +256,23 @@ fn split_time_arithmetic_uses_seconds() {
     assert_eq!(status, TempochStatus::Ok);
     assert!((diff - 2.0).abs() < 1e-12);
 }
+
+#[test]
+fn shipped_header_matches_generated_c_declarations() {
+    // cbindgen emits Rustdoc as C99 line comments. Compare declarations
+    // independently of documentation and line endings.
+    fn declarations(header: &str) -> Vec<&str> {
+        header
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("//"))
+            .collect()
+    }
+    let shipped = include_str!("../include/tempoch_ffi.h");
+    let generated = include_str!(concat!(env!("OUT_DIR"), "/tempoch_ffi.h"));
+    assert_eq!(
+        declarations(shipped),
+        declarations(generated),
+        "Refresh include/tempoch_ffi.h following tempoch-ffi/README.md"
+    );
+}
