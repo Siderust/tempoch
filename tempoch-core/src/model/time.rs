@@ -472,6 +472,11 @@ impl<S: Scale, F: TimeFormat> Time<S, F> {
         S: InfallibleScaleConvert<S2>,
     {
         let (hi, lo) = self.split_seconds();
+        // Unbounded period endpoints retain their order on every continuous
+        // axis. Do not feed infinities into compensated affine arithmetic.
+        if hi.is_infinite() {
+            return Time::from_split(hi, lo);
+        }
         let (new_hi, new_lo) = <S as InfallibleScaleConvert<S2>>::convert(hi, lo);
         Time::from_split(new_hi, new_lo)
     }

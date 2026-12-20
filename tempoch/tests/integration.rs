@@ -177,12 +177,12 @@ fn interval_set_ops_match_expected_intervals() {
     let between = Period::intersect_many(&a, &below_b);
 
     assert_eq!(between.len(), 3);
-    assert_eq!(between[0].start.to::<MJD>().raw(), Day::new(1.0));
-    assert_eq!(between[0].end.to::<MJD>().raw(), Day::new(2.0));
-    assert_eq!(between[1].start.to::<MJD>().raw(), Day::new(5.0));
-    assert_eq!(between[1].end.to::<MJD>().raw(), Day::new(7.0));
-    assert_eq!(between[2].start.to::<MJD>().raw(), Day::new(8.0));
-    assert_eq!(between[2].end.to::<MJD>().raw(), Day::new(9.0));
+    assert_eq!(between[0].start().to::<MJD>().raw(), Day::new(1.0));
+    assert_eq!(between[0].end().to::<MJD>().raw(), Day::new(2.0));
+    assert_eq!(between[1].start().to::<MJD>().raw(), Day::new(5.0));
+    assert_eq!(between[1].end().to::<MJD>().raw(), Day::new(7.0));
+    assert_eq!(between[2].start().to::<MJD>().raw(), Day::new(8.0));
+    assert_eq!(between[2].end().to::<MJD>().raw(), Day::new(9.0));
 }
 
 #[cfg(feature = "serde")]

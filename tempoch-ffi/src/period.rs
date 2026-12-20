@@ -26,17 +26,23 @@ impl TempochPeriodMjd {
     pub fn from_period(p: &MjdPeriod) -> Self {
         use tempoch::MJD;
         Self {
-            start_mjd: p.start.to::<MJD>().raw() / Day::new(1.0),
-            end_mjd: p.end.to::<MJD>().raw() / Day::new(1.0),
+            start_mjd: p.start().to::<MJD>().raw() / Day::new(1.0),
+            end_mjd: p.end().to::<MJD>().raw() / Day::new(1.0),
         }
     }
 
     fn try_to_period(&self) -> Result<MjdPeriod, TempochStatus> {
-        if self.start_mjd.is_nan() || self.end_mjd.is_nan() {
+        if self.start_mjd > self.end_mjd || self.start_mjd.is_nan() || self.end_mjd.is_nan() {
             return Err(TempochStatus::InvalidPeriod);
         }
         let start = ModifiedJulianDate::<TT>::new(self.start_mjd).to_j2000s();
         let end = ModifiedJulianDate::<TT>::new(self.end_mjd).to_j2000s();
+        if (self.start_mjd.is_finite() && !start.raw().is_finite())
+            || (self.end_mjd.is_finite() && !end.raw().is_finite())
+            || (self.start_mjd < self.end_mjd && start == end)
+        {
+            return Err(TempochStatus::InvalidPeriod);
+        }
         Interval::try_new(start, end).map_err(|_| TempochStatus::InvalidPeriod)
     }
 }
@@ -66,16 +72,22 @@ pub unsafe extern "C" fn tempoch_period_mjd_new(
     })
 }
 
-/// Compute the duration of a period in days (end − start).
+/// Duration in days. Malformed bounds yield NaN, equal bounds yield zero.
 #[no_mangle]
 pub extern "C" fn tempoch_period_mjd_duration_days(period: TempochPeriodMjd) -> f64 {
+    if period.try_to_period().is_err() {
+        return f64::NAN;
+    }
+    if period.start_mjd == period.end_mjd {
+        return 0.;
+    }
     period.end_mjd - period.start_mjd
 }
 
 /// Compute the duration of a period as a `QttyQuantity` in days.
 #[no_mangle]
 pub extern "C" fn tempoch_period_mjd_duration_qty(period: TempochPeriodMjd) -> QttyQuantity {
-    QttyQuantity::new(period.end_mjd - period.start_mjd, UnitId::Day)
+    QttyQuantity::new(tempoch_period_mjd_duration_days(period), UnitId::Day)
 }
 
 /// Compute the intersection of two MJD periods.
@@ -188,7 +200,7 @@ fn periods_to_heap(
 /// Return `true` when `mjd` is within the half-open interval `[start, end)`.
 #[no_mangle]
 pub extern "C" fn tempoch_period_mjd_contains(period: TempochPeriodMjd, mjd: f64) -> bool {
-    mjd >= period.start_mjd && mjd < period.end_mjd
+    period.try_to_period().is_ok() && mjd >= period.start_mjd && mjd < period.end_mjd
 }
 
 // ── Pairwise union ────────────────────────────────────────────────────────────
@@ -481,6 +493,15 @@ pub unsafe extern "C" fn tempoch_period_list_normalize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_invalid_bounds_cannot_report_a_duration() {
+        for (start_mjd, end_mjd) in [(2., 1.), (f64::NAN, 0.), (0., f64::MAX)] {
+            let p = TempochPeriodMjd { start_mjd, end_mjd };
+            assert!(tempoch_period_mjd_duration_days(p).is_nan());
+            assert!(!tempoch_period_mjd_contains(p, 1.));
+        }
+    }
 
     #[test]
     fn period_new_valid() {

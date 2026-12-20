@@ -39,8 +39,8 @@ fn main() {
     println!("TT round-trip     : {:.1}", tt_back.to::<J2000s>());
     println!(
         "Window round-trip : {:.1} → {:.1}",
-        window_back.start.to::<J2000s>(),
-        window_back.end.to::<J2000s>()
+        window_back.start().to::<J2000s>(),
+        window_back.end().to::<J2000s>()
     );
     println!(
         "Tagged TT round-trip     : {:.1}",
@@ -48,7 +48,7 @@ fn main() {
     );
     println!(
         "Tagged Window round-trip : {:.1} → {:.1}",
-        tagged_window_back.start.to::<J2000s>(),
-        tagged_window_back.end.to::<J2000s>()
+        tagged_window_back.start().to::<J2000s>(),
+        tagged_window_back.end().to::<J2000s>()
     );
 }
