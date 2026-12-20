@@ -474,7 +474,7 @@ impl ContextScaleConvert<ET> for UT1 {
 //
 // Nominal offsets:
 //   GPST  = TAI − 19 s   (epoch 1980-01-06 UTC)
-//   GST   = TAI − 19 s   (epoch 1999-08-22 UTC)
+//   GST   = TAI − 19 s   (epoch 1999-08-22 GST)
 //   QZSST = TAI − 19 s   (aligned with GPST)
 //   BDT   = TAI − 33 s   (epoch 2006-01-01 UTC; equivalently GPST − 14 s)
 //

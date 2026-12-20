@@ -9,30 +9,18 @@
 //! | System | Scale  | Epoch (UTC)            | Week-number rollover |
 //! |--------|--------|------------------------|----------------------|
 //! | GPS    | `GPST` | 1980-01-06T00:00:00Z   | 1024 weeks           |
-//! | Galileo| `GST`  | 1999-08-22T00:00:00Z   | 4096 weeks           |
+//! | Galileo| `GST`  | 1999-08-21T23:59:47Z   | 4096 weeks           |
 //! | BeiDou | `BDT`  | 2006-01-01T00:00:00Z   | 8192 weeks           |
 //! | QZSS   | `QZSST`| Same as GPS            | 1024 weeks (legacy)  |
 //!
-//! Each epoch above is given in *system time* (continuous, leap-second free),
-//! aligned with TAI minus the scale's fixed nominal offset. The conversions
-//! below operate in continuous system time only; the values do not represent
-//! UTC labels.
+//! UTC labels identify physical origins. Week boundaries occur at midnight
+//! in continuous system time. In particular GST was 13 s ahead of UTC
+//! at its origin (Galileo OS SIS ICD §5.1.2).
 //!
-//! ## Precision
-//!
-//! `from_gnss_week` constructs the result by starting at the constellation's
-//! epoch (stored as a split-f64 `Time<S>`) and calling `add_exact`, which
-//! adds the integer whole-second and nanosecond components separately. This
-//! avoids collapsing the full duration into a single `f64` before adding,
-//! and produces results accurate to within the split-f64 storage precision
-//! (typically < 1 μs for instants within a few hundred years of J2000).
-//!
-//! `to_gnss_week` extracts the integer-second and fractional-second components
-//! from the split-f64 pair and performs all week/seconds decomposition in
-//! integer arithmetic. Nanosecond fields are preserved as accurately as the
-//! split-f64 storage allows; for instants near 2024 the storage precision is
-//! approximately ±100 ns, so `subsecond_nanos` may differ from the
-//! constructed value by at most that amount.
+//! Input components have integral nanosecond resolution. Decomposition
+//! rounds the split subsecond residual to nearest ns, ties away from
+//! zero on that signed residual. All u32 full weeks fit within 2^53
+//! whole seconds. A rounded carry beyond the last week is an error.
 //!
 //! See:
 //! * IS-GPS-200 §20.3.3.3.1.1 (GPS week)
@@ -48,18 +36,32 @@ use crate::qtty::Real;
 
 const SECONDS_PER_WEEK: crate::qtty::i128::Second = crate::qtty::i128::Second::new(7 * 86_400);
 
-/// Decomposed GNSS week-number form.
+/// Full, zero-based week and time of week on a single GNSS scale.
+/// Truncated broadcast fields are unsupported. Resolve the era against
+/// an explicit reference before calling [Self::new].
+///
+/// ```compile_fail
+/// use tempoch_core::{GPST,GST,Time};
+/// let gps=Time::<GPST>::new(0.).to_gnss_week().unwrap();
+/// let _=Time::<GST>::from_gnss_week(gps);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GnssWeek {
+pub struct GnssWeek<S: GnssWeekScale> {
+    scale: core::marker::PhantomData<S>,
     /// Full week number since the constellation's defined epoch (no rollover).
-    pub week: crate::qtty::u32::Week,
+    week: crate::qtty::u32::Week,
     /// Seconds since the start of `week` in `[0, 604800)`.
-    pub seconds_of_week: crate::qtty::u32::Second,
+    seconds_of_week: crate::qtty::u32::Second,
     /// Subsecond nanoseconds remainder in `[0, 1_000_000_000)`.
-    pub subsecond_nanos: crate::qtty::u32::Nanosecond,
+    subsecond_nanos: crate::qtty::u32::Nanosecond,
 }
 
-impl GnssWeek {
+impl<S: GnssWeekScale> GnssWeek<S> {
+    /// Full week since the epoch of S.
+    pub fn week(&self) -> crate::qtty::u32::Week {
+        self.week
+    }
+
     /// Construct, validating ranges.
     pub fn new(
         week: crate::qtty::u32::Week,
@@ -72,6 +74,7 @@ impl GnssWeek {
             return Err(ConversionError::OutOfRange);
         }
         Ok(Self {
+            scale: core::marker::PhantomData,
             week,
             seconds_of_week,
             subsecond_nanos,
@@ -137,7 +140,7 @@ pub trait GnssWeekScale: CoordinateScale {
 // scale via `Time::<S>::from(parse_rfc3339_utc(epoch)).to_j2000s()` and read
 // the total J2000 seconds.
 const GPST_EPOCH_J2000_SECONDS: f64 = -630_763_200.0;
-const GST_EPOCH_J2000_SECONDS: f64 = -11_447_987.0;
+const GST_EPOCH_J2000_SECONDS: f64 = -11_448_000.0;
 const BDT_EPOCH_J2000_SECONDS: f64 = 189_345_600.0;
 const QZSST_EPOCH_J2000_SECONDS: f64 = GPST_EPOCH_J2000_SECONDS;
 
@@ -185,11 +188,21 @@ impl<S: GnssWeekScale> Time<S> {
     /// The whole-second decomposition uses integer arithmetic on the split-f64
     /// storage pair. The `subsecond_nanos` field is computed from the
     /// fractional remainder; see the module doc for precision limits.
-    pub fn to_gnss_week(&self) -> Result<GnssWeek, ConversionError> {
+    pub fn to_gnss_week(&self) -> Result<GnssWeek<S>, ConversionError> {
         let (hi, lo) = self.to_j2000s().raw_seconds_pair();
         let hi_val = hi.value();
         let lo_val = lo.value();
 
+        if !hi_val.is_finite() || !lo_val.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        let epoch = S::epoch_j2000_seconds();
+        if hi_val < epoch
+            || (hi_val == epoch && lo_val < 0.)
+            || hi_val > epoch + (u32::MAX as f64 + 1.) * SECONDS_PER_WEEK.value() as f64
+        {
+            return Err(ConversionError::OutOfRange);
+        }
         // Round hi to the nearest integer second so the residual stays small.
         let hi_int = hi_val.round();
         // sub_sec is the fractional-second part: the error of rounding hi, plus lo.
@@ -225,23 +238,25 @@ impl<S: GnssWeekScale> Time<S> {
         let week = week_u64 as u32;
         let seconds_of_week = (total_secs % SECONDS_PER_WEEK.value() as u64) as u32;
 
-        Ok(GnssWeek {
-            week: crate::qtty::u32::Week::new(week),
-            seconds_of_week: crate::qtty::u32::Second::new(seconds_of_week),
-            subsecond_nanos: crate::qtty::u32::Nanosecond::new(sub_nanos),
-        })
+        GnssWeek::new(
+            crate::qtty::u32::Week::new(week),
+            crate::qtty::u32::Second::new(seconds_of_week),
+            crate::qtty::u32::Nanosecond::new(sub_nanos),
+        )
     }
 
     /// Build a GNSS-scale instant from `(week, seconds_of_week,
     /// subsecond_nanos)` since the constellation's defined epoch.
     ///
-    /// Uses `add_exact` to add the integer whole-second and nanosecond
+    /// Uses `try_add_exact` to add the integer whole-second and nanosecond
     /// components to the epoch separately, preserving sub-millisecond
     /// precision within the split-f64 storage limits.
-    pub fn from_gnss_week(gw: GnssWeek) -> Result<Self, ConversionError> {
+    pub fn from_gnss_week(gw: GnssWeek<S>) -> Result<Self, ConversionError> {
         let epoch =
             Time::<S>::from_raw_j2000_seconds(crate::qtty::Second::new(S::epoch_j2000_seconds()))?;
-        Ok(epoch.add_exact(gw.to_duration_since_epoch()))
+        epoch
+            .try_add_exact(gw.to_duration_since_epoch())
+            .map_err(|_| ConversionError::OutOfRange)
     }
 }
 
@@ -262,7 +277,7 @@ mod tests {
 
     #[test]
     fn galileo_epoch_is_week_zero_second_zero() {
-        let utc = parse_rfc3339_utc("1999-08-22T00:00:00Z").unwrap();
+        let utc = parse_rfc3339_utc("1999-08-21T23:59:47Z").unwrap();
         let gst: Time<GST> = utc.to::<GST>();
         let gw = gst.to_gnss_week().unwrap();
         assert_eq!(gw.week.value(), 0, "expected GST week 0, got {gw:?}");
@@ -297,7 +312,7 @@ mod tests {
     /// within the split-f64 storage tolerance.
     #[test]
     fn gps_week_round_trip_nanosecond_accurate() {
-        let gw = GnssWeek::new(
+        let gw = GnssWeek::<GPST>::new(
             crate::qtty::u32::Week::new(2200),
             crate::qtty::u32::Second::new(345_600),
             crate::qtty::u32::Nanosecond::new(123_456_789),
@@ -310,20 +325,13 @@ mod tests {
             back.seconds_of_week, gw.seconds_of_week,
             "sow mismatch: {back:?} vs {gw:?}"
         );
-        // subsecond_nanos must be within ±200 ns of the original (split-f64
-        // storage precision near ~700 M seconds from J2000 is ~120 ns ULP).
-        let ns_delta =
-            (back.subsecond_nanos.value() as i64 - gw.subsecond_nanos.value() as i64).abs();
-        assert!(
-            ns_delta <= 200,
-            "subsecond_nanos drift {ns_delta} ns: {back:?} vs {gw:?}"
-        );
+        assert_eq!(back.subsecond_nanos, gw.subsecond_nanos);
     }
 
     /// Week boundary: sow = 604_799, subsecond = 999_999_999 ns.
     #[test]
     fn gps_week_boundary() {
-        let gw = GnssWeek::new(
+        let gw = GnssWeek::<GPST>::new(
             crate::qtty::u32::Week::new(2200),
             crate::qtty::u32::Second::new(604_799),
             crate::qtty::u32::Nanosecond::new(999_999_999),
@@ -336,18 +344,13 @@ mod tests {
             back.seconds_of_week, gw.seconds_of_week,
             "sow mismatch at boundary: {back:?}"
         );
-        let ns_delta =
-            (back.subsecond_nanos.value() as i64 - gw.subsecond_nanos.value() as i64).abs();
-        assert!(
-            ns_delta <= 200,
-            "subsecond_nanos drift {ns_delta} ns at boundary: {back:?}"
-        );
+        assert_eq!(back.subsecond_nanos, gw.subsecond_nanos);
     }
 
     /// GPS week 1024 rollover: the full week number must not wrap.
     #[test]
     fn gps_week_1024_no_rollover() {
-        let gw = GnssWeek::new(
+        let gw = GnssWeek::<GPST>::new(
             crate::qtty::u32::Week::new(1024),
             crate::qtty::u32::Second::new(0),
             crate::qtty::u32::Nanosecond::new(0),
@@ -363,7 +366,7 @@ mod tests {
     /// GPS week 2048 (second rollover boundary).
     #[test]
     fn gps_week_2048_no_rollover() {
-        let gw = GnssWeek::new(
+        let gw = GnssWeek::<GPST>::new(
             crate::qtty::u32::Week::new(2048),
             crate::qtty::u32::Second::new(0),
             crate::qtty::u32::Nanosecond::new(0),
@@ -386,13 +389,13 @@ mod tests {
 
     #[test]
     fn out_of_range_inputs_rejected() {
-        assert!(GnssWeek::new(
+        assert!(GnssWeek::<GPST>::new(
             crate::qtty::u32::Week::new(0),
             crate::qtty::u32::Second::new(604_800),
             crate::qtty::u32::Nanosecond::new(0),
         )
         .is_err());
-        assert!(GnssWeek::new(
+        assert!(GnssWeek::<GPST>::new(
             crate::qtty::u32::Week::new(0),
             crate::qtty::u32::Second::new(0),
             crate::qtty::u32::Nanosecond::new(1_000_000_000),
@@ -402,7 +405,7 @@ mod tests {
 
     #[test]
     fn subsecond_nanoseconds_u_matches_field() {
-        let gw = GnssWeek::new(
+        let gw = GnssWeek::<GPST>::new(
             crate::qtty::u32::Week::new(100),
             crate::qtty::u32::Second::new(12_345),
             crate::qtty::u32::Nanosecond::new(987_654_321),
@@ -414,7 +417,7 @@ mod tests {
     #[test]
     fn new_with_nanoseconds_u_accepts_valid() {
         let ns = crate::qtty::u32::Nanosecond::new(123_456_789);
-        let gw = GnssWeek::new_with_nanoseconds_u(
+        let gw = GnssWeek::<GPST>::new_with_nanoseconds_u(
             crate::qtty::u32::Week::new(500),
             crate::qtty::u32::Second::new(100_000),
             ns,
@@ -427,7 +430,7 @@ mod tests {
     fn new_with_nanoseconds_u_rejects_invalid() {
         // out of range
         let big = crate::qtty::u32::Nanosecond::new(1_000_000_000);
-        assert!(GnssWeek::new_with_nanoseconds_u(
+        assert!(GnssWeek::<GPST>::new_with_nanoseconds_u(
             crate::qtty::u32::Week::new(0),
             crate::qtty::u32::Second::new(0),
             big,
@@ -437,51 +440,33 @@ mod tests {
 
     #[test]
     fn to_gnss_week_overflow_returns_out_of_range() {
-        // Build a huge positive ExactDuration that maps to more than u32::MAX weeks,
-        // then build a Time<GPST> that far in the future. Easiest way: construct a
-        // Time via from_raw_j2000_seconds with a very large positive offset
-        // corresponding to > u32::MAX * 604800 seconds past the GPST epoch.
-        // u32::MAX * 604800 = 2_600_468_889_600 seconds ≈ 2.6e12 s
-        // GPST epoch J2000 = -630_763_200 s
-        // So target J2000 seconds = -630_763_200 + 2_600_468_889_600 + 1 = ~2_599_838_126_401 s
-        // That's beyond the f64 exact-integer range so use a moderate approach:
-        // Create a GnssWeek with week u32::MAX; to_duration_since_epoch() returns
-        // a huge ExactDuration. Then from_gnss_week should succeed (it just adds),
-        // and to_gnss_week on the result should return the correct week (u32::MAX).
-        // Actually: let's verify that from_gnss_week does not silently wrap week.
-        let gw_max = GnssWeek {
-            week: crate::qtty::u32::Week::new(u32::MAX),
-            seconds_of_week: crate::qtty::u32::Second::new(0),
-            subsecond_nanos: crate::qtty::u32::Nanosecond::new(0),
-        };
-        // The duration is u32::MAX * 604800 * 1e9 ns ≈ 2.6e21 ns which fits in i128.
-        let dur = gw_max.to_duration_since_epoch();
-        let (_s, _n) = dur
-            .as_seconds_i64_nanos_checked()
-            .expect("should fit in i64");
-        // s ≈ 2.6e12 which is < i64::MAX, so add_exact should succeed.
-        let epoch = Time::<GPST>::from_raw_j2000_seconds(crate::qtty::Second::new(
-            GPST_EPOCH_J2000_SECONDS,
-        ))
+        let last = GnssWeek::<GPST>::new(
+            crate::qtty::u32::Week::new(u32::MAX),
+            crate::qtty::u32::Second::new(604799),
+            crate::qtty::u32::Nanosecond::new(999999999),
+        )
         .unwrap();
-        let t = epoch.add_exact(dur);
-        // Convert back — week_u64 = u32::MAX, which is exactly u32::MAX, should succeed.
-        let back = t.to_gnss_week().unwrap();
-        assert_eq!(back.week.value(), u32::MAX);
+        let time = Time::<GPST>::from_gnss_week(last).unwrap();
+        assert_eq!(time.to_gnss_week(), Ok(last));
+        assert_eq!(
+            time.add_exact(crate::ExactDuration::NANOSECOND)
+                .to_gnss_week(),
+            Err(ConversionError::OutOfRange)
+        );
+    }
 
-        // Now test actual overflow: construct a raw j2000 instant such that
-        // secs_since_epoch / 604800 > u32::MAX.
-        // (u32::MAX + 1) * 604800 seconds past epoch:
-        let overflow_secs = (u32::MAX as i128 + 1) * SECONDS_PER_WEEK.value();
-        let epoch_j2000 = GPST_EPOCH_J2000_SECONDS as i128;
-        let j2000_secs = epoch_j2000 + overflow_secs;
-        // This is ~2.6e12 s past J2000, well within f64 precision for large integers.
-        let t2 = Time::<GPST>::from_raw_j2000_seconds(crate::qtty::Second::new(j2000_secs as f64))
-            .unwrap();
-        let result = t2.to_gnss_week();
-        assert!(
-            result.is_err(),
-            "expected OutOfRange for week > u32::MAX, got {result:?}"
+    #[test]
+    fn pre_epoch_and_nonfinite() {
+        let epoch = Time::<GST>::new(GST_EPOCH_J2000_SECONDS);
+        assert_eq!(
+            epoch
+                .sub_exact(crate::ExactDuration::NANOSECOND)
+                .to_gnss_week(),
+            Err(ConversionError::OutOfRange)
+        );
+        assert_eq!(
+            Time::<GST>::new(f64::INFINITY).to_gnss_week(),
+            Err(ConversionError::NonFinite)
         );
     }
 }

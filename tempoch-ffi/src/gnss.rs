@@ -23,6 +23,8 @@ use tempoch::{GnssWeek, Time, BDT, GPST, GST, QZSST};
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TempochGnssWeek {
+    /// Required TempochScaleTag. Must match the requested GNSS axis.
+    pub scale: i32,
     /// Full week number since the constellation's epoch (no rollover applied).
     pub week: u32,
     /// Seconds since the start of `week`, in `[0, 604_800)`.
@@ -60,7 +62,7 @@ macro_rules! with_gnss_scale {
 /// # Safety
 /// `out` must be a valid, writable pointer to `TempochGnssWeek`.
 #[no_mangle]
-pub unsafe extern "C" fn tempoch_time_to_gnss_week(
+pub unsafe extern "C" fn tempoch_time_to_tagged_gnss_week(
     value: TempochTime,
     scale: i32,
     out: *mut TempochGnssWeek,
@@ -72,20 +74,24 @@ pub unsafe extern "C" fn tempoch_time_to_gnss_week(
         let Some(scale) = TempochScaleTag::from_raw(scale) else {
             return TempochStatus::InvalidScaleId;
         };
+        if !(value.hi_seconds + value.lo_seconds).is_finite() {
+            return TempochStatus::ConversionFailed;
+        }
         let result = with_gnss_scale!(scale, S, {
             Time::<S>::try_from_raw_j2000_seconds_split(
                 Second::new(value.hi_seconds),
                 Second::new(value.lo_seconds),
             )
             .and_then(|t| t.to_gnss_week())
+            .map(|gw| TempochGnssWeek {
+                scale: scale as i32,
+                week: gw.week().value(),
+                seconds_of_week: gw.seconds_of_week_u().value(),
+                subsecond_nanos: gw.subsecond_nanoseconds_u().value(),
+            })
         });
         match result {
-            Ok(gw) => {
-                let encoded = TempochGnssWeek {
-                    week: gw.week.value(),
-                    seconds_of_week: gw.seconds_of_week.value(),
-                    subsecond_nanos: gw.subsecond_nanos.value(),
-                };
+            Ok(encoded) => {
                 // SAFETY: `out` was checked for null and the safety contract
                 // requires it to point to writable `TempochGnssWeek` storage.
                 unsafe { *out = encoded };
@@ -96,12 +102,15 @@ pub unsafe extern "C" fn tempoch_time_to_gnss_week(
     })
 }
 
-/// Build a GNSS-scale split instant from a week-number decomposition.
+/// Build a GNSS-scale split instant from a full week. The supplied scale
+/// must match value.scale. Rejects mismatches with InvalidScaleId and
+/// malformed seconds or nanoseconds with ConversionFailed. Truncated
+/// broadcast weeks must be resolved by the caller before this operation.
 ///
 /// # Safety
 /// `out` must be a valid, writable pointer to `TempochTime`.
 #[no_mangle]
-pub unsafe extern "C" fn tempoch_time_from_gnss_week(
+pub unsafe extern "C" fn tempoch_time_from_tagged_gnss_week(
     value: TempochGnssWeek,
     scale: i32,
     out: *mut TempochTime,
@@ -113,15 +122,18 @@ pub unsafe extern "C" fn tempoch_time_from_gnss_week(
         let Some(scale) = TempochScaleTag::from_raw(scale) else {
             return TempochStatus::InvalidScaleId;
         };
-        let gw = match GnssWeek::new(
-            qtty::u32::Week::new(value.week),
-            qtty::u32::Second::new(value.seconds_of_week),
-            qtty::u32::Nanosecond::new(value.subsecond_nanos),
-        ) {
-            Ok(gw) => gw,
-            Err(err) => return status_from_conversion(err),
-        };
+        if value.scale != scale as i32 {
+            return TempochStatus::InvalidScaleId;
+        }
         let result: Result<TempochTime, ConversionError> = with_gnss_scale!(scale, S, {
+            let gw = match GnssWeek::<S>::new(
+                qtty::u32::Week::new(value.week),
+                qtty::u32::Second::new(value.seconds_of_week),
+                qtty::u32::Nanosecond::new(value.subsecond_nanos),
+            ) {
+                Ok(gw) => gw,
+                Err(err) => return status_from_conversion(err),
+            };
             Time::<S>::from_gnss_week(gw).map(|time| {
                 let (hi, lo) = time.raw_seconds_pair();
                 TempochTime {
@@ -157,14 +169,43 @@ mod tests {
     #[test]
     fn gpst_epoch_round_trips_to_week_zero() {
         let mut gw = TempochGnssWeek {
+            scale: -1,
             week: u32::MAX,
             seconds_of_week: u32::MAX,
             subsecond_nanos: u32::MAX,
         };
         let status = unsafe {
-            tempoch_time_to_gnss_week(gpst_epoch_instant(), TempochScaleTag::GPST as i32, &mut gw)
+            tempoch_time_to_tagged_gnss_week(
+                gpst_epoch_instant(),
+                TempochScaleTag::GPST as i32,
+                &mut gw,
+            )
         };
         assert_eq!(status, TempochStatus::Ok);
+        assert_eq!(gw.scale, TempochScaleTag::GPST as i32);
+        let mut output = gpst_epoch_instant();
+        // SAFETY: output is live writable storage for every call.
+        unsafe {
+            assert_eq!(
+                tempoch_time_from_tagged_gnss_week(gw, TempochScaleTag::GST as i32, &mut output),
+                TempochStatus::InvalidScaleId
+            );
+            for bad in [
+                TempochGnssWeek {
+                    seconds_of_week: 604800,
+                    ..gw
+                },
+                TempochGnssWeek {
+                    subsecond_nanos: 1000000000,
+                    ..gw
+                },
+            ] {
+                assert_eq!(
+                    tempoch_time_from_tagged_gnss_week(bad, gw.scale, &mut output),
+                    status_from_conversion(ConversionError::OutOfRange)
+                );
+            }
+        }
         assert_eq!(gw.week, 0);
         assert_eq!(gw.seconds_of_week, 0);
         assert_eq!(gw.subsecond_nanos, 0);
@@ -173,8 +214,9 @@ mod tests {
             hi_seconds: 0.0,
             lo_seconds: 0.0,
         };
-        let status =
-            unsafe { tempoch_time_from_gnss_week(gw, TempochScaleTag::GPST as i32, &mut back) };
+        let status = unsafe {
+            tempoch_time_from_tagged_gnss_week(gw, TempochScaleTag::GPST as i32, &mut back)
+        };
         assert_eq!(status, TempochStatus::Ok);
         assert!((back.hi_seconds + back.lo_seconds - (-630_763_200.0)).abs() < 1e-6);
     }
@@ -182,12 +224,17 @@ mod tests {
     #[test]
     fn non_gnss_scale_is_rejected() {
         let mut gw = TempochGnssWeek {
+            scale: -1,
             week: 0,
             seconds_of_week: 0,
             subsecond_nanos: 0,
         };
         let status = unsafe {
-            tempoch_time_to_gnss_week(gpst_epoch_instant(), TempochScaleTag::TT as i32, &mut gw)
+            tempoch_time_to_tagged_gnss_week(
+                gpst_epoch_instant(),
+                TempochScaleTag::TT as i32,
+                &mut gw,
+            )
         };
         assert_eq!(status, TempochStatus::InvalidScaleId);
     }
@@ -195,7 +242,7 @@ mod tests {
     #[test]
     fn null_pointer_is_rejected() {
         let status = unsafe {
-            tempoch_time_to_gnss_week(
+            tempoch_time_to_tagged_gnss_week(
                 gpst_epoch_instant(),
                 TempochScaleTag::GPST as i32,
                 std::ptr::null_mut(),

@@ -2,15 +2,11 @@
 
 This directory contains check points derived from the published ICDs:
 
-- `gps_epoch.csv` — GPS week 0, second 0 = 1980-01-06 00:00:00 UTC.
-  Source: IS-GPS-200, Rev. R, §3.3.4 (System Time).
-- `bdt_epoch.csv` — BDT week 0, second 0 = 2006-01-01 00:00:00 UTC.
-  Source: BeiDou ICD-OS Version 2.1, §5.2.
-- `galileo_epoch.csv` — GST week 0, second 0 = 1999-08-22 00:00:00 UTC
-  (i.e. midnight between Saturday and Sunday). Source: OS-SIS-ICD Issue 2.1,
-  §5.1.2.
-- `gps_week_rollover.csv` — week 1024 rollover (1999-08-22 → 1999-08-22 UTC) and
-  week 2048 rollover (2019-04-07 → 2019-04-07 UTC). Source: IS-GPS-200.
+The rows in `epochs.csv` use GPS week zero (IS-GPS-200 Rev. R §3.3.4),
+the same origin for QZSS, and BeiDou ICD-OS 2.1 §5.2 for BDT.
+[Galileo OS SIS ICD §5.1.2](https://www.gsc-europa.eu/sites/default/files/Galileo_OS_SIS_ICD_1.3.pdf#page=57)
+places GST week zero at 1999-08-21 23:59:47 UTC, 13 seconds before UTC
+midnight. GPS rollover rows sample UTC midnight, after the system boundary.
 
 CSV schema (all GNSS epoch files):
 

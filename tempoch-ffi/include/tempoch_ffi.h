@@ -181,6 +181,8 @@ typedef struct tempoch_time_t {
 // `seconds_of_week` lies in `[0, 604_800)` and `subsecond_nanos` in
 // `[0, 1_000_000_000)`.
 typedef struct TempochGnssWeek {
+  // Required TempochScaleTag. Must match the requested GNSS axis.
+  int32_t scale;
   // Full week number since the constellation's epoch (no rollover applied).
   uint32_t week;
   // Seconds since the start of `week`, in `[0, 604_800)`.
@@ -348,18 +350,21 @@ tempoch_status_t tempoch_context_allow_pre_definition_utc(const struct tempoch_c
 // # Safety
 // `out` must be a valid, writable pointer to `TempochGnssWeek`.
 
-tempoch_status_t tempoch_time_to_gnss_week(struct tempoch_time_t value,
-                                           int32_t scale,
-                                           struct TempochGnssWeek *out);
+tempoch_status_t tempoch_time_to_tagged_gnss_week(struct tempoch_time_t value,
+                                                  int32_t scale,
+                                                  struct TempochGnssWeek *out);
 
-// Build a GNSS-scale split instant from a week-number decomposition.
+// Build a GNSS-scale split instant from a full week. The supplied scale
+// must match value.scale. Rejects mismatches with InvalidScaleId and
+// malformed seconds or nanoseconds with ConversionFailed. Truncated
+// broadcast weeks must be resolved by the caller before this operation.
 //
 // # Safety
 // `out` must be a valid, writable pointer to `TempochTime`.
 
-tempoch_status_t tempoch_time_from_gnss_week(struct TempochGnssWeek value,
-                                             int32_t scale,
-                                             struct tempoch_time_t *out);
+tempoch_status_t tempoch_time_from_tagged_gnss_week(struct TempochGnssWeek value,
+                                                    int32_t scale,
+                                                    struct tempoch_time_t *out);
 
 // Create a new MJD period. Returns `InvalidPeriod` when an endpoint is NaN or `start_mjd > end_mjd`.
 //
