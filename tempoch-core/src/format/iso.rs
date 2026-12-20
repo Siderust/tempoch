@@ -4,8 +4,13 @@
 //! ISO 8601 / RFC 3339 parsing and formatting for `Time<UTC>`
 //! and (via scale conversion) `Time<TAI>`.
 //!
-//! The civil layer is `chrono`-backed today (chrono is a hard dependency
-//! of `tempoch-core`); this module wraps the conversion to provide:
+//! ASCII Gregorian dates with a four-digit year, T/t or space,
+//! hh:mm:ss, optional 1–9 fractional digits and Z/z or ±hh:mm.
+//! Numeric offsets are normalized to UTC, including -00:00 as zero.
+//! The UTC result must be in years 0000..=9999 and the selected history
+//! (by default from 1961). A positive leap requires a matching UTC step.
+//! Output rounds the civil bridge to ns before applying the selected policy.
+//! Omitting Z produces display text outside the accepted input grammar.
 //!
 //! * Subsecond precision configurable from 0..9 digits.
 //! * `FormatPrecision::{Truncate, RoundHalfToEven}` rounding policy.
@@ -27,17 +32,17 @@
 //! use tempoch_core::{Time, UTC};
 //!
 //! let t = Time::<UTC>::parse_rfc3339("2024-06-15T12:34:56.789Z").unwrap();
-//! let s = t.format_rfc3339(FormatOptions::milliseconds());
+//! let s = t.format_rfc3339(FormatOptions::milliseconds()).unwrap();
 //! assert!(s.starts_with("2024-06-15T12:34:56.789"));
 //! ```
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Timelike, Utc};
 
 use crate::earth::context::TimeContext;
 use crate::foundation::error::ConversionError;
 use crate::model::scale::UTC;
 use crate::model::time::Time;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 
 /// Subsecond rounding policy used by the formatter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +56,7 @@ pub enum FormatPrecision {
 /// Format options for ISO 8601 / RFC 3339 output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FormatOptions {
-    /// Number of subsecond digits to emit (0..=9). Values above 9 are
-    /// clamped to 9 because the civil bridge resolves nanosecond labels.
+    /// Number of fractional digits (0..=9). Higher precision returns an error.
     pub subsecond_digits: u8,
     /// Rounding policy when truncating below the requested precision.
     pub precision: FormatPrecision,
@@ -134,7 +138,11 @@ pub fn parse_rfc3339_utc_with(s: &str, ctx: &TimeContext) -> Result<Time<UTC>, C
     // Chrono already parses positive leap-second labels with nanoseconds
     // >= 1e9. The shared civil engine validates them against the context.
     let dt = DateTime::parse_from_rfc3339(s).map_err(|_| ConversionError::OutOfRange)?;
-    Time::<UTC>::try_from_chrono_with(dt.with_timezone(&Utc), ctx)
+    let utc = dt.with_timezone(&Utc);
+    if !(0..=9999).contains(&utc.year()) {
+        return Err(ConversionError::OutOfRange);
+    }
+    Time::<UTC>::try_from_chrono_with(utc, ctx)
 }
 
 impl Time<UTC> {
@@ -157,27 +165,12 @@ impl Time<UTC> {
     ///
     /// Emits `23:59:60[.fraction]Z` when the instant lies during an announced
     /// positive leap second according to the default [`TimeContext`].
-    pub fn format_rfc3339(&self, opts: FormatOptions) -> String {
-        self.format_rfc3339_with(opts, &TimeContext::new())
+    pub fn format_rfc3339(&self, opts: FormatOptions) -> Result<String, ConversionError> {
+        self.try_format_rfc3339_with(opts, &TimeContext::new())
     }
 
-    /// Like [`format_rfc3339`](Self::format_rfc3339), with an explicit
-    /// [`TimeContext`].
-    ///
-    /// Returns `"<invalid>"` if the instant cannot be converted to civil UTC.
-    /// Use [`try_format_rfc3339_with`](Self::try_format_rfc3339_with) to
-    /// handle that case explicitly.
-    pub fn format_rfc3339_with(&self, opts: FormatOptions, ctx: &TimeContext) -> String {
-        match self.try_format_rfc3339_with(opts, ctx) {
-            Ok(s) => s,
-            Err(_) => "<invalid>".to_string(),
-        }
-    }
-
-    /// Fallible variant of [`format_rfc3339_with`](Self::format_rfc3339_with).
-    ///
-    /// Returns [`ConversionError`] if the underlying UTC↔chrono conversion
-    /// fails (e.g. out-of-range dates).
+    /// Format with a captured history. Errors include unsupported precision,
+    /// calendar overflow and civil labels outside the selected history.
     pub fn try_format_rfc3339_with(
         &self,
         opts: FormatOptions,
@@ -185,19 +178,35 @@ impl Time<UTC> {
     ) -> Result<String, ConversionError> {
         let dt = self.try_to_chrono_with(ctx)?;
         let is_leap = self.is_leap_second_with(ctx);
-        let digits = opts.subsecond_digits.min(9) as usize;
+        if !(0..=9999).contains(&dt.year()) || opts.subsecond_digits > 9 {
+            return Err(ConversionError::OutOfRange);
+        }
+        let digits = opts.subsecond_digits as usize;
         let raw_nanos = dt.timestamp_subsec_nanos();
         if is_leap != (raw_nanos >= 1_000_000_000) {
             return Err(ConversionError::InvalidLeapSecond);
         }
-        let (frac, carry) = round_subsecond(raw_nanos % 1_000_000_000, digits, opts.precision);
+        let nanos = raw_nanos % 1_000_000_000;
+        let (frac, carry) = if digits == 0
+            && nanos == 500_000_000
+            && opts.precision == FormatPrecision::RoundHalfToEven
+        {
+            (0, !is_leap && dt.second() % 2 == 1)
+        } else {
+            round_subsecond(nanos, digits, opts.precision)
+        };
         if carry {
             // Advance the civil second through the context, since chrono's
             // ordinary arithmetic skips a leap second unless already inside it.
             let next = DateTime::<Utc>::from_timestamp(dt.timestamp() + 1, 0)
                 .ok_or(ConversionError::OutOfRange)?;
+            if next.year() > 9999 {
+                return Err(ConversionError::OutOfRange);
+            }
             let next_utc = Self::try_from_chrono_with(next, ctx)?;
-            let before = next_utc.sub_exact(crate::ExactDuration::from_nanos(1_000_000_000));
+            let before = next_utc
+                .try_sub_exact(crate::ExactDuration::SECOND)
+                .map_err(|_| ConversionError::OutOfRange)?;
             if !is_leap && before.is_leap_second_with(ctx) {
                 return Ok(format_normal_dt(
                     before.try_to_chrono_with(ctx)?,
@@ -253,30 +262,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn machine_errors_and_second_ties() {
+        let mut opts = FormatOptions {
+            precision: FormatPrecision::RoundHalfToEven,
+            ..FormatOptions::SECONDS
+        };
+        let t = Time::<UTC>::parse_rfc3339("2016-12-31T23:59:59.5Z").unwrap();
+        assert_eq!(t.format_rfc3339(opts).unwrap(), "2016-12-31T23:59:60Z");
+        let last = Time::<UTC>::parse_rfc3339("9999-12-31T23:59:59.9Z").unwrap();
+        assert!(last.format_rfc3339(opts).is_err());
+        opts.subsecond_digits = 10;
+        assert!(t.format_rfc3339(opts).is_err());
+        assert!(Time::<UTC>::new(f64::INFINITY)
+            .format_rfc3339(FormatOptions::SECONDS)
+            .is_err());
+    }
+    #[test]
     fn parse_basic_z() {
         let t = Time::<UTC>::parse_rfc3339("2000-01-01T12:00:00Z").unwrap();
-        let s = t.format_rfc3339(FormatOptions::SECONDS);
+        let s = t.format_rfc3339(FormatOptions::SECONDS).unwrap();
         assert_eq!(s, "2000-01-01T12:00:00Z");
     }
 
     #[test]
     fn parse_with_milliseconds() {
         let t = Time::<UTC>::parse_rfc3339("2024-06-15T12:34:56.789Z").unwrap();
-        let s = t.format_rfc3339(FormatOptions::milliseconds());
+        let s = t.format_rfc3339(FormatOptions::milliseconds()).unwrap();
         assert_eq!(s, "2024-06-15T12:34:56.789Z");
     }
 
     #[test]
     fn parse_with_microseconds_exact() {
         let t = Time::<UTC>::parse_rfc3339("2024-06-15T12:34:56.123456Z").unwrap();
-        let s = t.format_rfc3339(FormatOptions::microseconds());
+        let s = t.format_rfc3339(FormatOptions::microseconds()).unwrap();
         assert_eq!(s, "2024-06-15T12:34:56.123456Z");
     }
 
     #[test]
     fn parse_with_nanoseconds_exact() {
         let t = Time::<UTC>::parse_rfc3339("2024-06-15T12:34:56.123456789Z").unwrap();
-        let s = t.format_rfc3339(FormatOptions::nanoseconds());
+        let s = t.format_rfc3339(FormatOptions::nanoseconds()).unwrap();
         assert_eq!(s, "2024-06-15T12:34:56.123456789Z");
         assert_eq!(s.len(), "2024-06-15T12:34:56.123456789Z".len());
     }
@@ -284,7 +309,7 @@ mod tests {
     #[test]
     fn parse_with_named_offset_normalizes_to_utc() {
         let t = Time::<UTC>::parse_rfc3339("2024-06-15T14:34:56+02:00").unwrap();
-        let s = t.format_rfc3339(FormatOptions::SECONDS);
+        let s = t.format_rfc3339(FormatOptions::SECONDS).unwrap();
         assert_eq!(s, "2024-06-15T12:34:56Z");
     }
 
@@ -292,14 +317,14 @@ mod tests {
     fn format_leap_second_emits_colon_sixty() {
         // 2016-12-31T23:59:60Z was an announced positive leap second.
         let t = Time::<UTC>::parse_rfc3339("2016-12-31T23:59:60Z").unwrap();
-        let s = t.format_rfc3339(FormatOptions::SECONDS);
+        let s = t.format_rfc3339(FormatOptions::SECONDS).unwrap();
         assert_eq!(s, "2016-12-31T23:59:60Z");
     }
 
     #[test]
     fn format_leap_second_with_fraction() {
         let t = Time::<UTC>::parse_rfc3339("2016-12-31T23:59:60.500Z").unwrap();
-        let s = t.format_rfc3339(FormatOptions::milliseconds());
+        let s = t.format_rfc3339(FormatOptions::milliseconds()).unwrap();
         assert_eq!(s, "2016-12-31T23:59:60.500Z");
     }
 
@@ -328,7 +353,7 @@ mod tests {
     fn round_trip_seconds_precision() {
         for s in ["2000-01-01T00:00:00Z", "1999-12-31T23:59:59Z"] {
             let t = Time::<UTC>::parse_rfc3339(s).unwrap();
-            let back = t.format_rfc3339(FormatOptions::SECONDS);
+            let back = t.format_rfc3339(FormatOptions::SECONDS).unwrap();
             assert_eq!(back, s, "round trip mismatch for {s}");
         }
     }
@@ -349,7 +374,7 @@ mod tests {
             precision: FormatPrecision::Truncate,
             include_zulu: true,
         };
-        let s = t.format_rfc3339(opts);
+        let s = t.format_rfc3339(opts).unwrap();
         assert_eq!(s, "2024-06-15T12:34:56.1234Z");
     }
 
@@ -366,8 +391,8 @@ mod tests {
             precision: FormatPrecision::RoundHalfToEven,
             include_zulu: true,
         };
-        let st = t.format_rfc3339(trunc);
-        let sr = t.format_rfc3339(round);
+        let st = t.format_rfc3339(trunc).unwrap();
+        let sr = t.format_rfc3339(round).unwrap();
         assert!(st.ends_with(".5Z"), "truncate got {st}");
         // Half-to-even: .5 with truncated = 5 (odd) rounds up to .6.
         assert!(sr.ends_with(".6Z"), "round-half-to-even got {sr}");
@@ -381,7 +406,7 @@ mod tests {
             precision: FormatPrecision::Truncate,
             include_zulu: false,
         };
-        let s = t.format_rfc3339(opts);
+        let s = t.format_rfc3339(opts).unwrap();
         assert_eq!(s, "2024-06-15T12:34:56");
     }
 
@@ -409,7 +434,7 @@ mod tests {
             precision: FormatPrecision::Truncate,
             include_zulu: true,
         };
-        let s = t.format_rfc3339(opts);
+        let s = t.format_rfc3339(opts).unwrap();
         assert_eq!(s, "2000-01-01T12:34:56Z");
     }
 
@@ -422,7 +447,7 @@ mod tests {
             precision: FormatPrecision::RoundHalfToEven,
             include_zulu: true,
         };
-        let s = t.format_rfc3339(opts);
+        let s = t.format_rfc3339(opts).unwrap();
         // .999 rounds to 1.0 → carry → 12:34:57
         assert_eq!(s, "2000-01-01T12:34:57Z", "got {s}");
     }
@@ -437,7 +462,7 @@ mod tests {
             precision: FormatPrecision::RoundHalfToEven,
             include_zulu: true,
         };
-        let s = t.format_rfc3339(opts);
+        let s = t.format_rfc3339(opts).unwrap();
         assert_eq!(s, "2000-01-01T12:00:00.500Z", "got {s}");
     }
 
