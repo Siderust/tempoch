@@ -23,8 +23,9 @@
 //!   and interpreted through the active UTC-TAI table when civil labels are
 //!   needed.
 //!
-//! - [`Time::new`] builds from a raw scalar when `F` is [`InfallibleFormatForScale`] for `S` (**NaN panics**; ±∞ allowed at rest). POSIX [`Unix`] instants still use [`Time::try_new`] / [`Time::try_new_with`] because decoding depends on leap-second tables.
-//! - [`Time::try_new`] / [`Time::try_new_with`] surface **domain** decode failures only (UTC policy, leap seconds, …); callers must not pass **NaN**.
+//! - Use [`Time::try_new_with`] to check scalar inputs against a captured
+//!   context. [`Time::try_new`] uses a fresh snapshot. [`Time::new`] requires
+//!   [`InfallibleFormatForScale`] and can panic on invalid input.
 //! - `UTC`: civil (`chrono`) and POSIX ([`Unix`]); `TAI`: GPS ([`GPS`])
 //! - Unified targets: [`Time::to`], [`Time::try_to`], [`Time::to_with`] and
 //!   their period-level equivalents. Prefer
@@ -62,16 +63,9 @@
 //! - **`std`** (default): full API, including runtime table swap and
 //!   `std::error::Error`. Implies `alloc`. Forwards `siderust-archive/std`.
 //! - **`alloc`**: heap-backed period lists, shared time-data handles, and
-//!   `serde` helpers. Sufficient for bundled IERS tables on `no_std` targets
-//!   (including bare metal) via `siderust-archive` 0.1.5+.
-//!
-//! ```toml
-//! # Default (std)
-//! tempoch = "0.10"
-//!
-//! # no_std + alloc (including bare-metal targets)
-//! tempoch = { version = "0.10", default-features = false, features = ["alloc"] }
-//! ```
+//!   bundled time data.
+//! - **`serde`** enables serialization and implies `alloc`.
+//! - **`runtime-data-fetch`** enables host updates and implies `std`.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 

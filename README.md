@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 | Task | API |
 | --- | --- |
-| Convert between astronomical and civil time scales | Use `Time<S, F>` and `.to::<TT>()`, `.to::<UTC>()`, or `.to::<TDB>()`. Available scales include TT, TAI, UTC, UT1, TDB, TCG, and TCB. |
+| Convert between astronomical and civil time scales | Use `Time<S, F>` and `.to::<TT>()`, `.to::<UTC>()`, or `.to::<TDB>()`. Available scales include TT, TAI, UTC, UT1, TDB, TCG, TCB, ET, GPST, GST, BDT and QZSST. |
 | Convert with Earth-orientation data | Use `.to_with::<UT1>(&ctx)` to keep the data snapshot explicit and reuse it across conversions. |
 | Read or write epoch coordinates | Use `JD`, `MJD`, and `J2000s` for coordinates, or `Unix` and `GPS` for transport formats. |
 | Compute a duration or shift an instant | Subtract two instants to get a duration. Add or subtract a duration to shift an instant. |
@@ -57,7 +57,7 @@ for calendar offsets and elapsed durations.
 The default `TimeContext` uses monthly ΔT for UT1. Use
 `TimeContext::with_builtin_eop()` to prefer daily IERS Earth-orientation
 parameters where available, with monthly ΔT as the fallback. Inspect the active
-bundle’s provenance and coverage with `time_data_status()`. The bundled
+bundle with `time_data_status()` and the captured horizons with `ctx.horizons()`. Daily EOP requires a snapshot containing those rows. The
 UTC–TAI, ΔT, and EOP datasets come from [Siderust Archive](https://github.com/Siderust/archive).
 
 ## Cargo features
@@ -71,6 +71,7 @@ UTC–TAI, ΔT, and EOP datasets come from [Siderust Archive](https://github.com
 
 ## Examples and documentation
 
+- [Scale and format contracts, model limits and architecture](doc/temporal-contracts.md)
 - [API reference](https://docs.rs/tempoch)
 - [Scale conversions](tempoch/examples/02_scales.rs), [time formats](tempoch/examples/03_formats.rs), and [period operations](tempoch/examples/04_periods.rs)
 - [Serde](tempoch/examples/05_serde.rs) and [time data](tempoch/examples/06_runtime_tables.rs)

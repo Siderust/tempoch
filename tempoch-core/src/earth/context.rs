@@ -22,7 +22,7 @@ pub enum DeltaTSource {
 /// A `TimeContext` snapshots the active time-data bundle at construction time
 /// and selects which parts of that snapshot back context-required conversions.
 /// The default constructor [`TimeContext::new`] uses the monthly ΔT series from
-/// the captured bundle, matching the behaviour of previous versions;
+/// the captured bundle.
 /// [`TimeContext::with_builtin_eop`] selects the daily IERS `finals2000A.all`
 /// series from that same snapshot for the highest-fidelity bundled UT1 path
 /// inside its coverage window.
@@ -56,8 +56,7 @@ pub struct TimeContext {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum EopSource {
-    /// Use the monthly ΔT series only (default, bit-compatible with
-    /// pre-EOP tempoch releases).
+    /// Use the monthly ΔT series only (default).
     #[default]
     None,
     /// Consult the captured daily IERS `finals2000A.all` series when the
