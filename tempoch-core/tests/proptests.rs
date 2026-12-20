@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
+#![cfg(feature = "alloc")]
+
 //! Property tests for W1 ExactDuration and W3 scale-conversion invariants.
 //!
 //! These tests verify high-level invariants over generated inputs:

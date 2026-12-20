@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
+#![cfg(feature = "alloc")]
+
 use chrono::{DateTime, Utc};
 use tempoch_core::format::iso::{FormatOptions, FormatPrecision};
 use tempoch_core::{ConversionError, ExactDuration, Time, TimeContext, TAI, UTC};

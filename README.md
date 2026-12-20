@@ -64,6 +64,7 @@ UTC–TAI, ΔT, and EOP datasets come from [Siderust Archive](https://github.com
 
 | Feature | Use |
 | --- | --- |
+| No default features | [Offline conversions](doc/portable.md) with caller-supplied UTC and UT1 data, split coordinates and checked durations. |
 | `std` (default) | Standard library integration, including `chrono` clock support. |
 | `alloc` | Heap-backed APIs on `no_std` targets. Set `default-features = false`. |
 | `serde` | Serialize typed times and periods. Use `tagged::TaggedTime` or `tagged::TaggedPeriod` to carry the scale name and both components of the split seconds. |
@@ -74,6 +75,7 @@ UTC–TAI, ΔT, and EOP datasets come from [Siderust Archive](https://github.com
 - [API reference](https://docs.rs/tempoch)
 - [Scale conversions](tempoch/examples/02_scales.rs), [time formats](tempoch/examples/03_formats.rs), and [period operations](tempoch/examples/04_periods.rs)
 - [Serde](tempoch/examples/05_serde.rs) and [time data](tempoch/examples/06_runtime_tables.rs)
+- [Allocation-free time example](tempoch/examples/08_offline.rs) and [target checks](scripts/check-portable.sh)
 - [C API](tempoch-ffi/README.md) and [contributing guide](CONTRIBUTING.md)
 
 Run the scale conversion example from a checkout with

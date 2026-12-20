@@ -1,3 +1,5 @@
+#![cfg(feature = "alloc")]
+
 //! Independent point-set oracle over a small integral domain.
 use proptest::prelude::*;
 use tempoch_core::Interval;

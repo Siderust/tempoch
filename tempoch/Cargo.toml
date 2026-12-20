@@ -18,7 +18,7 @@ path = "src/lib.rs"
 default = ["std"]
 std = ["alloc", "tempoch-core/std"]
 alloc = ["tempoch-core/alloc"]
-serde = ["tempoch-core/serde"]
+serde = ["alloc", "tempoch-core/serde"]
 runtime-data-fetch = ["std", "tempoch-core/runtime-data-fetch"]
 
 [dependencies]
@@ -37,3 +37,23 @@ required-features = ["serde"]
 name = "06_runtime_tables"
 path = "examples/06_runtime_tables.rs"
 required-features = ["runtime-data-fetch"]
+
+[[example]]
+name = "01_quickstart"
+required-features = ["alloc"]
+
+[[example]]
+name = "02_scales"
+required-features = ["alloc"]
+
+[[example]]
+name = "03_formats"
+required-features = ["alloc"]
+
+[[example]]
+name = "04_periods"
+required-features = ["alloc"]
+
+[[example]]
+name = "07_conversions"
+required-features = ["alloc"]

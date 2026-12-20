@@ -13,6 +13,7 @@ use crate::foundation::constats::{IAU_TIME_EPOCH_T0_JD_DAY, L_B, L_G, TDB0, TT_M
 use crate::foundation::error::ConversionError;
 use crate::foundation::sealed::Sealed;
 use crate::model::scale::{Scale, BDT, ET, GPST, GST, QZSST, TAI, TCB, TCG, TDB, TT, UT1, UTC};
+use crate::portable::add_constant;
 #[cfg(not(feature = "std"))]
 use crate::qtty::Transcendental;
 use crate::qtty::{self, Day, Second};
@@ -30,13 +31,6 @@ impl Space for TargetAxis {}
 #[inline]
 fn normalize_pair(hi: f64, lo: f64) -> (Second, Second) {
     SplitQuantity::<qtty::unit::Second>::new(Second::new(hi), Second::new(lo)).pair()
-}
-
-#[inline]
-fn add_constant(src_hi: Second, src_lo: Second, offset: Second) -> (Second, Second) {
-    SplitQuantity::<qtty::unit::Second>::new(src_hi, src_lo)
-        .add_quantity(offset)
-        .pair()
 }
 
 #[inline]

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Vallés Puig, Ramon
 
+#![cfg(feature = "alloc")]
+
 use tempoch_core::qtty::{Day, Second};
 use tempoch_core::{
     ConversionError, ExactDuration, Interval, J2000s, ModifiedJulianDate, Period, Time,

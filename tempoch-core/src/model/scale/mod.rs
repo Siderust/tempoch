@@ -16,6 +16,7 @@
 
 use crate::foundation::sealed::Sealed;
 
+#[cfg(feature = "alloc")]
 pub(crate) mod conversion;
 
 /// Marker trait for a scientifically distinct time scale.
@@ -32,7 +33,8 @@ pub trait Scale: Sealed + Copy + Clone + core::fmt::Debug + 'static {
 
 macro_rules! define_scale {
     ($(#[$meta:meta])* $ident:ident = $name:literal) => {
-        $(#[$meta])*
+        $(#[cfg_attr(feature = "alloc", $meta)])*
+        #[cfg_attr(not(feature = "alloc"), doc = concat!($name, " scale marker. See [`crate::portable`] for supported conversions."))]
         #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $ident;
         impl Sealed for $ident {}

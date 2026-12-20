@@ -60,11 +60,12 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
         let hi_offset = time_data_tai_minus_utc_mjd_extrapolated(data, Day::new(hi_i as f64));
         let query_offset = time_data_tai_minus_utc_mjd_extrapolated(data, mjd_utc);
         match (lo_offset, hi_offset, query_offset) {
-            (Some(lo_tmu), Some(hi_tmu), Some(query_tmu)) => {
-                let lo_cont = lo.ut1_minus_utc.value() - lo_tmu.value();
-                let hi_cont = hi.ut1_minus_utc.value() - hi_tmu.value();
-                Second::new(lerp(lo_cont, hi_cont) + query_tmu.value())
-            }
+            (Some(lo_tmu), Some(hi_tmu), Some(query_tmu)) => crate::portable::interpolate_dut1(
+                (lo.ut1_minus_utc, lo_tmu),
+                (hi.ut1_minus_utc, hi_tmu),
+                query_tmu,
+                frac,
+            ),
             _ => Second::new(lerp(lo.ut1_minus_utc.value(), hi.ut1_minus_utc.value())),
         }
     };

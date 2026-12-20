@@ -195,7 +195,7 @@ impl ExactDuration {
         if !secs.is_finite() {
             return Err(DurationError::NonFinite);
         }
-        #[cfg(not(feature = "std"))]
+        #[cfg(not(any(test, feature = "std")))]
         use crate::qtty::Real;
         let nanos_f = (secs * NANOS_PER_SECOND as f64).round();
         if nanos_f >= i128::MAX as f64 || nanos_f < i128::MIN as f64 {
@@ -631,6 +631,10 @@ mod serde_impl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(feature = "std"))]
+    extern crate std;
+    #[cfg(not(feature = "std"))]
+    use std::string::ToString;
 
     #[test]
     fn zero_and_constants() {
