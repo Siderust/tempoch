@@ -35,9 +35,9 @@ impl From<ActiveTimeDataSource> for TempochTimeDataSource {
     }
 }
 
-/// Validity horizons of the active time-data bundle, in MJD (UTC days).
+/// Validity horizons of the active time-data bundle, in MJD (UTC for EOP, UT1 for ΔT).
 ///
-/// EOP horizon fields are `NaN` when no EOP data is loaded.
+/// EOP or ΔT horizon fields are `NaN` when the corresponding series is empty.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TempochDataHorizons {

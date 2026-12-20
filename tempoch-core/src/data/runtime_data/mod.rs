@@ -256,6 +256,9 @@ mod tests {
             with_test_time_data(
                 TimeDataBundle::new(vec![], vec![], 0., vec![], baseline.provenance().clone()),
                 || {
+                    let horizons = TimeContext::new().horizons();
+                    assert!(horizons.modern_delta_t_observed_end_mjd.is_nan());
+                    assert!(horizons.delta_t_prediction_horizon_mjd.is_nan());
                     assert_eq!(
                         TimeContext::new().delta_t_at(Day::new(2457010.75)),
                         Err(crate::ConversionError::Ut1HorizonExceeded)
@@ -445,6 +448,11 @@ mod tests {
             bundle.provenance().clone(),
         );
 
+        assert!(
+            time_data_eop_at(&bundle, Day::new(gap_after as f64))
+                .unwrap()
+                .ut1_observed
+        );
         assert!(time_data_eop_at(&bundle, Day::new(gap_after as f64 + 0.5)).is_none());
         assert!(time_data_eop_at(&bundle, Day::new((gap_after + 1) as f64)).is_none());
     }

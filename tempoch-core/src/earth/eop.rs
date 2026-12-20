@@ -46,7 +46,7 @@ pub fn eop_end() -> Option<Day> {
 /// - `lod` — length-of-day excess in milliseconds of time.
 /// - `dx`, `dy` — IAU 2000A celestial pole offsets in milliarcseconds.
 ///
-/// Optional fields stay `None` when either bracketing upstream row leaves the
+/// Optional fields stay `None` when any contributing upstream row leaves the
 /// source column blank; the API does not fabricate zero-valued PM or nutation
 /// quantities.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,9 +73,9 @@ pub fn builtin_eop_covers(mjd_utc: Day) -> bool {
 ///
 /// Returns `None` when `mjd_utc` is outside the loaded EOP range, or when no
 /// EOP data has been loaded. First and last row MJDs are inclusive sample
-/// epochs, not entire-day validity intervals. Within range lookup succeeds;
-/// optional quantities remain `None` whenever either bracketing row leaves the
-/// source field blank.
+/// epochs, not entire-day validity intervals. Exact samples use only their own row.
+/// Between samples both adjacent days are required. Optional quantities
+/// remain `None` when either bracketing row lacks the field.
 ///
 /// EOP data is not compiled into the crate.  Call
 /// [`crate::data::runtime_data::update_runtime_time_data`] to load a cached
@@ -181,6 +181,28 @@ mod tests {
     }
 
     #[test]
+    fn exact_ut1_quality_tracks_both_transitions() {
+        let mut points = three_point_fixture();
+        points[0].ut1_observed = false;
+        with_test_time_data(make_test_eop_bundle(points), || {
+            let ctx = crate::TimeContext::with_builtin_eop();
+            for (mjd, observed) in [
+                (50000., false),
+                (50000.5, false),
+                (50001., true),
+                (50001.5, false),
+                (50002., false),
+            ] {
+                assert_eq!(
+                    ctx.eop_at(Day::new(mjd)).unwrap().ut1_observed,
+                    observed,
+                    "MJD {mjd}"
+                );
+            }
+        });
+    }
+
+    #[test]
     fn midpoint_is_halfway() {
         let points = three_point_fixture();
         let bundle = make_test_eop_bundle(points.clone());
@@ -226,10 +248,8 @@ mod tests {
                 assert_eq!(got.pm_xp, point.pm_xp);
                 assert_eq!(got.pm_yp, point.pm_yp);
                 assert_eq!(got.lod, point.lod);
-                // Optional fields remain absent when a bracketing row lacks them,
-                // including at the exact first sample epoch.
-                assert_eq!(got.dx, None);
-                assert_eq!(got.dy, None);
+                assert_eq!(got.dx, point.dx);
+                assert_eq!(got.dy, point.dy);
                 assert_eq!(got.ut1_observed, point.ut1_observed);
                 assert!((got.ut1_minus_utc.value() - point.ut1_minus_utc.value()).abs() < 1e-12);
             }

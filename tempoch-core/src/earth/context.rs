@@ -109,6 +109,11 @@ impl TimeContext {
         self.data.as_ref()
     }
 
+    /// Coverage of this snapshot. Refreshing the active bundle leaves it unchanged.
+    pub fn horizons(&self) -> crate::DataHorizons {
+        crate::DataHorizons::from_bundle(self.time_data())
+    }
+
     /// Allow UTC conversions for dates before 1961-01-01.
     ///
     /// By default, [`Time::<UTC>::try_from_chrono_with`](crate::Time::try_from_chrono_with) and related conversions

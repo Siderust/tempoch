@@ -95,13 +95,12 @@ pub(crate) fn active_time_data() -> Arc<TimeDataBundle> {
     compiled_time_data()
 }
 
-pub(crate) fn active_time_data_source() -> ActiveTimeDataSource {
+pub(crate) fn active_time_data_source(bundle: &TimeDataBundle) -> ActiveTimeDataSource {
     #[cfg(test)]
     if test_overrides::OVERRIDE.with(|slot| slot.borrow().is_some()) {
         return ActiveTimeDataSource::Override;
     }
 
-    let bundle = active_time_data();
     if bundle.provenance().fetched_utc() == "compiled" {
         ActiveTimeDataSource::Bundled
     } else {
@@ -221,23 +220,29 @@ mod isolation_tests {
     #[test]
     fn nested_synthetic_overrides_restore_the_outer_bundle() {
         let before = active_time_data();
-        let before_source = active_time_data_source();
+        let before_source = active_time_data_source(&before);
 
         with_test_time_data((*compiled_time_data()).clone(), || {
             let outer = active_time_data();
-            assert_eq!(active_time_data_source(), ActiveTimeDataSource::Override);
+            assert_eq!(
+                active_time_data_source(&outer),
+                ActiveTimeDataSource::Override
+            );
 
             with_test_time_data((*compiled_time_data()).clone(), || {
                 let inner = active_time_data();
                 assert!(!Arc::ptr_eq(&inner, &outer));
-                assert_eq!(active_time_data_source(), ActiveTimeDataSource::Override);
+                assert_eq!(
+                    active_time_data_source(&inner),
+                    ActiveTimeDataSource::Override
+                );
             });
 
             assert!(Arc::ptr_eq(&active_time_data(), &outer));
         });
 
         assert!(Arc::ptr_eq(&active_time_data(), &before));
-        assert_eq!(active_time_data_source(), before_source);
+        assert_eq!(active_time_data_source(&active_time_data()), before_source);
     }
 
     #[test]
@@ -245,7 +250,10 @@ mod isolation_tests {
         let before = active_time_data();
         let result = std::panic::catch_unwind(|| {
             with_test_time_data((*compiled_time_data()).clone(), || {
-                assert_eq!(active_time_data_source(), ActiveTimeDataSource::Override);
+                assert_eq!(
+                    active_time_data_source(&active_time_data()),
+                    ActiveTimeDataSource::Override
+                );
                 panic!("deliberate scoped override unwind");
             });
         });
