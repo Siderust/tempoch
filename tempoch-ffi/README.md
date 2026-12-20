@@ -63,3 +63,13 @@ The tagged FFI source must be free of unresolved soundness markers. Run
 - `tempoch`: user-facing Rust time types
 - `qtty-ffi`: C ABI for `qtty` quantities (shared numeric carriers)
 - `siderust-ffi`: C ABI for `siderust` astronomy (depends on this crate)
+
+### GNSS week migration
+
+Rebuild against the regenerated header. The week structure now carries
+an integer scale tag. Use `tempoch_time_to_tagged_gnss_week` and
+`tempoch_time_from_tagged_gnss_week` with the same GNSS scale. The symbols
+changed to prevent older callers from passing a smaller structure.
+Only full weeks are supported. Resolve broadcast rollover before decoding.
+Galileo week zero starts at 1999-08-21 23:59:47 UTC. Recompute GST week
+coordinates previously derived using the UTC midnight origin.

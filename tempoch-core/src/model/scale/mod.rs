@@ -217,7 +217,7 @@ define_scale!(
     /// and integer offset to [`GPST`] today; broadcast inter-system offset
     /// GGTO is *not* modeled here).
     ///
-    /// Epoch: 1999-08-22 00:00:00 UTC. See [`GPST`] notes on nominal vs.
+    /// Epoch: 1999-08-21 23:59:47 UTC. See [`GPST`] notes on nominal vs.
     /// broadcast realization.
     GST = "GST"
 );

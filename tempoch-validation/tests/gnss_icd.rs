@@ -84,12 +84,36 @@ fn offset_ns(scale: &str) -> i128 {
 }
 
 /// Convert UTC `Time` to GNSS week components, dispatching on the scale label.
-fn to_gnss_week(utc: Time<UTC>, scale: &str) -> Result<tempoch::GnssWeek, ConversionError> {
+fn to_gnss_week(utc: Time<UTC>, scale: &str) -> Result<(u32, u32, u32), ConversionError> {
     match scale {
-        "GPST" => utc.to::<GPST>().to_gnss_week(),
-        "GST" => utc.to::<GST>().to_gnss_week(),
-        "QZSST" => utc.to::<QZSST>().to_gnss_week(),
-        "BDT" => utc.to::<BDT>().to_gnss_week(),
+        "GPST" => utc.to::<GPST>().to_gnss_week().map(|g| {
+            (
+                g.week().value(),
+                g.seconds_of_week_u().value(),
+                g.subsecond_nanoseconds_u().value(),
+            )
+        }),
+        "GST" => utc.to::<GST>().to_gnss_week().map(|g| {
+            (
+                g.week().value(),
+                g.seconds_of_week_u().value(),
+                g.subsecond_nanoseconds_u().value(),
+            )
+        }),
+        "QZSST" => utc.to::<QZSST>().to_gnss_week().map(|g| {
+            (
+                g.week().value(),
+                g.seconds_of_week_u().value(),
+                g.subsecond_nanoseconds_u().value(),
+            )
+        }),
+        "BDT" => utc.to::<BDT>().to_gnss_week().map(|g| {
+            (
+                g.week().value(),
+                g.seconds_of_week_u().value(),
+                g.subsecond_nanoseconds_u().value(),
+            )
+        }),
         other => panic!("unknown scale {other}"),
     }
 }
@@ -138,27 +162,9 @@ fn epoch_utc_parses_to_week_zero_second_zero() {
         });
         let gw = to_gnss_week(utc, &row.scale)
             .unwrap_or_else(|e| panic!("to_gnss_week failed for {}: {e:?}", row.label));
-        assert_eq!(
-            gw.week.value(),
-            0,
-            "{}: expected week=0, got {}",
-            row.label,
-            gw.week.value()
-        );
-        assert_eq!(
-            gw.seconds_of_week.value(),
-            0,
-            "{}: expected sow=0, got {}",
-            row.label,
-            gw.seconds_of_week.value()
-        );
-        assert_eq!(
-            gw.subsecond_nanos.value(),
-            0,
-            "{}: expected ns=0, got {}",
-            row.label,
-            gw.subsecond_nanos.value()
-        );
+        assert_eq!(gw.0, 0, "{}: expected week=0, got {}", row.label, gw.0);
+        assert_eq!(gw.1, 0, "{}: expected sow=0, got {}", row.label, gw.1);
+        assert_eq!(gw.2, 0, "{}: expected ns=0, got {}", row.label, gw.2);
     }
 }
 
@@ -192,19 +198,12 @@ fn rollover_utc_parses_to_expected_week() {
         let gw = to_gnss_week(utc, &row.scale)
             .unwrap_or_else(|e| panic!("to_gnss_week failed for {}: {e:?}", row.label));
         assert_eq!(
-            gw.week.value(),
-            expected_week,
+            gw.0, expected_week,
             "{}: expected full week={expected_week}, got {}",
-            row.label,
-            gw.week.value()
+            row.label, gw.0
         );
         // Sanity: sow must be strictly less than one full week.
-        assert!(
-            gw.seconds_of_week.value() < 604_800,
-            "{}: sow {} out of range",
-            row.label,
-            gw.seconds_of_week.value()
-        );
+        assert!(gw.1 < 604_800, "{}: sow {} out of range", row.label, gw.1);
     }
 }
 
@@ -236,4 +235,11 @@ fn gpst_round_trip_to_tai_is_exact_within_tolerance() {
         GNSS_TAI_NS,
         d.as_nanos_i128()
     );
+}
+
+#[test]
+fn galileo_and_gps_share_the_august_1999_week_boundary() {
+    let midnight = Time::<UTC>::parse_rfc3339("1999-08-22T00:00:00Z").unwrap();
+    assert_eq!(to_gnss_week(midnight, "GST"), Ok((0, 13, 0)));
+    assert_eq!(to_gnss_week(midnight, "GPST"), Ok((1024, 13, 0)));
 }
