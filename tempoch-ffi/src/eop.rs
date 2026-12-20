@@ -25,7 +25,7 @@ use tempoch::eop;
 /// - `lod_milliseconds` — excess length-of-day (milliseconds of time).
 /// - `dx_milliarcsec` / `dy_milliarcsec` — IAU 2000A celestial-pole offsets
 ///   (milliarcseconds).
-/// - `ut1_observed` — `1` when both bracketing rows carry observed (`I`) data.
+/// - `ut1_observed` — `1` when the exact row or both interpolated rows carry observed (`I`) data.
 ///
 /// cbindgen:prefix-with-name
 #[repr(C)]
@@ -45,7 +45,7 @@ pub struct TempochEopValues {
     pub dx_milliarcsec: f64,
     /// ΔY celestial-pole offset (milliarcseconds). `NaN` if absent.
     pub dy_milliarcsec: f64,
-    /// Non-zero when both bracketing rows carry observed (`I`) data.
+    /// Non-zero when the exact row or both interpolated rows carry observed (`I`) data.
     pub ut1_observed: u8,
 }
 

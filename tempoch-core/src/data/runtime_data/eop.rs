@@ -27,19 +27,24 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
         return None;
     }
     let lo_i = mjd_f.floor() as i32;
-    let hi_i = lo_i + 1;
     let lo = find_eop_point(points, lo_i)?;
-    let hi = if hi_i > last {
-        lo
-    } else {
-        find_eop_point(points, hi_i)?
-    };
-
-    let frac = if lo.mjd == hi.mjd {
-        0.0
-    } else {
-        mjd_f - lo_i as f64
-    };
+    let frac = mjd_f - lo_i as f64;
+    // At an integer MJD floor selects the sample itself. No neighbour
+    // contributes, even at a quality transition or immediately before a gap.
+    if frac == 0.0 {
+        return Some(EopValues {
+            mjd_utc,
+            pm_xp: lo.pm_xp,
+            pm_yp: lo.pm_yp,
+            ut1_minus_utc: lo.ut1_minus_utc,
+            lod: lo.lod,
+            dx: lo.dx,
+            dy: lo.dy,
+            ut1_observed: lo.ut1_observed,
+        });
+    }
+    let hi_i = lo_i + 1;
+    let hi = find_eop_point(points, hi_i)?;
     let lerp = |a: f64, b: f64| a + frac * (b - a);
     let lerp_opt = |a: Option<f64>, b: Option<f64>| match (a, b) {
         (Some(a), Some(b)) => Some(lerp(a, b)),

@@ -117,7 +117,7 @@ pub use data::status::{
     assert_fresh as assert_time_data_fresh, time_data_status, ActiveTimeDataSource, DataHorizons,
     FreshnessError, TimeDataStatus,
 };
-pub use earth::context::TimeContext;
+pub use earth::context::{DeltaTSource, TimeContext};
 pub use earth::delta_t::{
     delta_t_seconds, delta_t_seconds_extrapolated, DELTA_T_PREDICTION_HORIZON_MJD,
 };

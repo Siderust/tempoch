@@ -204,6 +204,19 @@ mod tests {
             let previous = active_time_data();
             set_active_time_data(baseline.clone());
             let ctx_before = TimeContext::with_builtin_eop();
+            assert_eq!(
+                ctx_before.delta_t_at(Day::new(2457000.75)).unwrap().1,
+                crate::DeltaTSource::DailyEop { observed: true }
+            );
+            assert_eq!(
+                ctx_before.delta_t_at(Day::new(2457010.75)).unwrap().1,
+                crate::DeltaTSource::Monthly { observed: true }
+            );
+            let end = baseline.modern_delta_t_points().last().unwrap().0;
+            assert_eq!(
+                ctx_before.delta_t_at(Day::new(end + 2400000.5)).unwrap().1,
+                crate::DeltaTSource::Monthly { observed: false }
+            );
 
             let mut eop_points = baseline.eop_points().to_vec();
             {
@@ -212,14 +225,46 @@ mod tests {
             }
             let overridden = TimeDataBundle::new(
                 baseline.utc_tai_segments().to_vec(),
-                baseline.modern_delta_t_points().to_vec(),
+                baseline
+                    .modern_delta_t_points()
+                    .iter()
+                    .map(|&(m, d)| (m, d + 1.))
+                    .collect(),
                 baseline.modern_delta_t_observed_end_mjd(),
                 eop_points,
-                baseline.provenance().clone(),
+                TimeDataProvenance::new("2000-01-01T00:00:00", "a", "b", "c", "d"),
             );
             set_active_time_data(overridden);
             let ctx_after = TimeContext::with_builtin_eop();
 
+            assert_eq!(ctx_before.time_data().provenance(), baseline.provenance());
+            assert!(matches!(
+                ctx_after.assert_fresh(
+                    "2020-01-01T00:00:00Z".parse().unwrap(),
+                    chrono::Duration::days(1)
+                ),
+                Err(crate::FreshnessError::Stale { .. })
+            ));
+            for jd in [2457000.75, 2457010.75] {
+                let ut = JulianDate::<UT1>::new(jd).to_j2000s();
+                let tt = ut.to_scale_with::<TT>(&ctx_before).unwrap();
+                assert_ne!(tt, ut.to_scale_with::<TT>(&ctx_after).unwrap());
+                let back = tt.to_scale_with::<UT1>(&ctx_before).unwrap();
+                assert!((back.raw() - ut.raw()).abs() < Second::new(1e-6));
+                assert_ne!(back, tt.to_scale_with::<UT1>(&ctx_after).unwrap());
+            }
+            with_test_time_data(
+                TimeDataBundle::new(vec![], vec![], 0., vec![], baseline.provenance().clone()),
+                || {
+                    let horizons = TimeContext::new().horizons();
+                    assert!(horizons.modern_delta_t_observed_end_mjd.is_nan());
+                    assert!(horizons.delta_t_prediction_horizon_mjd.is_nan());
+                    assert_eq!(
+                        TimeContext::new().delta_t_at(Day::new(2457010.75)),
+                        Err(crate::ConversionError::Ut1HorizonExceeded)
+                    );
+                },
+            );
             let before = ctx_before.ut1_minus_utc(Day::new(57_000.0)).unwrap();
             let after = ctx_after.ut1_minus_utc(Day::new(57_000.0)).unwrap();
             set_active_time_data((*previous).clone());
@@ -403,6 +448,11 @@ mod tests {
             bundle.provenance().clone(),
         );
 
+        assert!(
+            time_data_eop_at(&bundle, Day::new(gap_after as f64))
+                .unwrap()
+                .ut1_observed
+        );
         assert!(time_data_eop_at(&bundle, Day::new(gap_after as f64 + 0.5)).is_none());
         assert!(time_data_eop_at(&bundle, Day::new((gap_after + 1) as f64)).is_none());
     }

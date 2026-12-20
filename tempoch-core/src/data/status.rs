@@ -40,12 +40,10 @@ pub struct TimeDataStatus {
     pub source: ActiveTimeDataSource,
 }
 
-/// Documented validity horizons of the currently active time-data bundle,
-/// expressed in MJD UTC days.
+/// Coverage of one Archive snapshot in MJD (UTC for EOP, UT1 for ΔT).
 ///
 /// EOP horizon fields are `None` when no EOP data has been loaded into the
-/// active bundle. UTC-TAI and Delta T horizons are always present through the
-/// bundled archive snapshot.
+/// snapshot. Both ΔT fields are NaN if the monthly series is empty.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DataHorizons {
     /// First MJD covered by the EOP series, or `None` when no EOP is loaded.
@@ -58,6 +56,20 @@ pub struct DataHorizons {
     pub modern_delta_t_observed_end_mjd: f64,
     /// Last MJD covered by the Delta T prediction table.
     pub delta_t_prediction_horizon_mjd: f64,
+}
+
+impl DataHorizons {
+    pub(crate) fn from_bundle(bundle: &crate::archive::time::TimeDataBundle) -> Self {
+        let last = bundle.modern_delta_t_points().last();
+        Self {
+            eop_start_mjd: bundle.eop_start_mjd().map(f64::from),
+            eop_observed_end_mjd: bundle.eop_observed_end_mjd().map(f64::from),
+            eop_end_mjd: bundle.eop_end_mjd().map(f64::from),
+            modern_delta_t_observed_end_mjd: last
+                .map_or(f64::NAN, |_| bundle.modern_delta_t_observed_end_mjd()),
+            delta_t_prediction_horizon_mjd: last.map_or(f64::NAN, |point| point.0),
+        }
+    }
 }
 
 /// Errors raised by freshness checks.
@@ -102,14 +114,8 @@ pub fn time_data_status() -> TimeDataStatus {
     let bundle = active_time_data();
     TimeDataStatus {
         provenance: bundle.provenance().clone(),
-        horizons: DataHorizons {
-            eop_start_mjd: bundle.eop_start_mjd().map(|v| v as f64),
-            eop_observed_end_mjd: bundle.eop_observed_end_mjd().map(|v| v as f64),
-            eop_end_mjd: bundle.eop_end_mjd().map(|v| v as f64),
-            modern_delta_t_observed_end_mjd: crate::MODERN_DELTA_T_OBSERVED_END_MJD.value(),
-            delta_t_prediction_horizon_mjd: crate::DELTA_T_PREDICTION_HORIZON_MJD.value(),
-        },
-        source: active_time_data_source(),
+        horizons: DataHorizons::from_bundle(&bundle),
+        source: active_time_data_source(&bundle),
     }
 }
 
@@ -119,8 +125,15 @@ pub fn time_data_status() -> TimeDataStatus {
 /// provenance record.
 pub fn assert_fresh(now: DateTime<Utc>, max_age: chrono::Duration) -> Result<(), FreshnessError> {
     let status = time_data_status();
-    let fetched = status
-        .provenance
+    check_age(&status.provenance, now, max_age)
+}
+
+pub(crate) fn check_age(
+    provenance: &TimeDataProvenance,
+    now: DateTime<Utc>,
+    max_age: chrono::Duration,
+) -> Result<(), FreshnessError> {
+    let fetched = provenance
         .fetched_at()
         .ok_or(FreshnessError::MissingTimestamp)?;
     let age = now.signed_duration_since(fetched);
@@ -198,7 +211,24 @@ mod tests {
             assert!(eop_end > eop_start);
             assert!(eop_obs_end >= eop_start);
             assert!(eop_obs_end <= eop_end);
-            assert!(status.horizons.delta_t_prediction_horizon_mjd > 0.0);
+            assert_eq!(status.horizons.modern_delta_t_observed_end_mjd, 41714.);
+            assert_eq!(status.horizons.delta_t_prediction_horizon_mjd, 42369.);
+            let ctx = crate::TimeContext::new();
+            with_test_time_data(
+                TimeDataBundle::new(
+                    vec![],
+                    vec![(51000., 60.), (51031., 61.)],
+                    51000.,
+                    vec![],
+                    status.provenance.clone(),
+                ),
+                || {
+                    let active = time_data_status().horizons;
+                    assert_eq!(active.modern_delta_t_observed_end_mjd, 51000.);
+                    assert_eq!(active.delta_t_prediction_horizon_mjd, 51031.);
+                    assert_eq!(ctx.horizons(), status.horizons);
+                },
+            );
         });
     }
 
