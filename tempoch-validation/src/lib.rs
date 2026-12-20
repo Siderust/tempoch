@@ -12,15 +12,8 @@
 //! * GNSS ICD reference points (epochs, week-rollover, seconds-of-week edges)
 //!   under `data/gnss/`. Validated by `tests/gnss_icd.rs`.
 //!
-//! ## Planned future datasets (not yet committed)
-//!
-//! * Golden vectors from CSPICE/NAIF (ET/UTC) — will live under
-//!   `data/spice/`. Regeneration will require CSPICE and will be gated behind
-//!   a `regenerate` feature; normal `cargo test` will consume the
-//!   checked-in CSVs once they are added.
-//! * Golden vectors from SOFA/ERFA (UTC/TAI/TT/UT1) — will live under
-//!   `data/sofa/`.
-//! * IERS/USNO EOP and ΔT reference samples.
+//! * Atomic, civil, relativistic, ET and Earth rotation reference pairs
+//!   in `data/scales/`. See its README for provenance and regeneration.
 //!
 //! `cargo test` requires no external tools and runs only on committed data.
 

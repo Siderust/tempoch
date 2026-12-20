@@ -243,3 +243,22 @@ fn galileo_and_gps_share_the_august_1999_week_boundary() {
     assert_eq!(to_gnss_week(midnight, "GST"), Ok((0, 13, 0)));
     assert_eq!(to_gnss_week(midnight, "GPST"), Ok((1024, 13, 0)));
 }
+
+#[test]
+fn legacy_rollover_edges_are_system_midnights() {
+    // At the two UTC midnights the TAI offsets were 32 s and 37 s.
+    // Subtract GPST's 19 s to find the start of the corresponding week.
+    for (boundary, week) in [
+        ("1999-08-21T23:59:47Z", 1024),
+        ("2019-04-06T23:59:42Z", 2048),
+    ] {
+        let utc = Time::<UTC>::parse_rfc3339(boundary).unwrap();
+        for system in ["GPST", "QZSST"] {
+            assert_eq!(to_gnss_week(utc, system), Ok((week, 0, 0)));
+            assert_eq!(
+                to_gnss_week(utc.sub_exact(ExactDuration::NANOSECOND), system),
+                Ok((week - 1, 604799, 999999999))
+            );
+        }
+    }
+}
