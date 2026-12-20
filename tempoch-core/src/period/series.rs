@@ -14,6 +14,7 @@
 //!
 //! The supported domain is finite coordinates within ±2^55 seconds of the
 //! origin, span at most 2^53 seconds and at most usize::MAX samples.
+//! Both limits apply to the unrounded split values.
 //! This keeps integer second offsets exact in binary64 and residuals below
 //! 16 seconds. Their rounding errors are below 0.001 ns. Comparisons closer
 //! than this tolerance use the actual split representation of each sample.
@@ -31,11 +32,14 @@
 //! ```
 
 use crate::format::TimeFormat;
-use crate::foundation::duration::{DurationError, ExactDuration};
+use crate::foundation::duration::{DurationError, ExactDuration, NANOS_PER_SECOND};
 use crate::model::scale::CoordinateScale;
 use crate::model::time::Time;
 use crate::qtty::Second;
 use affn::algebra::SplitQuantity;
+
+const MAX_SPAN_SECONDS: i128 = 1 << 53;
+const MAX_COORDINATE: Second = Second::new((1_u64 << 55) as f64);
 
 /// Error returned when a [`TimeSeries`] cannot be constructed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,7 +101,11 @@ impl<S: CoordinateScale, F: TimeFormat> TimeSeries<S, F> {
         }
         for point in [start, end] {
             let (hi, lo) = point.raw_seconds_pair();
-            if !hi.is_finite() || !lo.is_finite() || hi.value().abs() > (1_u64 << 55) as f64 {
+            if !hi.is_finite()
+                || !lo.is_finite()
+                || (hi, lo) > (MAX_COORDINATE, Second::new(0.))
+                || (hi, lo) < (-MAX_COORDINATE, Second::new(0.))
+            {
                 return Err(TimeSeriesError::DurationOverflow);
             }
         }
@@ -105,8 +113,13 @@ impl<S: CoordinateScale, F: TimeFormat> TimeSeries<S, F> {
         if start != end && (end < start) != reverse {
             return Err(TimeSeriesError::EmptyForwardRange);
         }
+        // diff_exact subtracts both words before rounding once to nanoseconds.
+        // That projection locates the last candidate, but cannot distinguish
+        // a span at the domain limit from one a fraction of a ns beyond it.
         let span = end.diff_exact(start)?.as_nanos_i128().unsigned_abs();
-        if span > (1u128 << 53) * 1_000_000_000 {
+        let limit = (MAX_SPAN_SECONDS * NANOS_PER_SECOND) as u128;
+        let (lower, upper) = if reverse { (end, start) } else { (start, end) };
+        if span > limit || (span == limit && Self::exceeds_span_limit(lower, upper)) {
             return Err(TimeSeriesError::DurationOverflow);
         }
         let step_nanos = step.as_nanos_i128();
@@ -125,6 +138,29 @@ impl<S: CoordinateScale, F: TimeFormat> TimeSeries<S, F> {
             cursor: 0,
             len,
         })
+    }
+
+    fn exceeds_span_limit(lower: Time<S, F>, upper: Time<S, F>) -> bool {
+        let (a, b) = upper.raw_seconds_pair();
+        let (c, d) = lower.raw_seconds_pair();
+        // Find the sign of (a + b) - (c + d) - limit exactly. Grow a
+        // non-overlapping expansion from least to most significant word.
+        // Each compensated sum retains its error for subsequent cancellation.
+        let mut words = [Second::new(0.0); 5];
+        for (i, mut carry) in [a, b, -c, -d, -Second::new(MAX_SPAN_SECONDS as f64)]
+            .into_iter()
+            .enumerate()
+        {
+            for word in &mut words[..i] {
+                (carry, *word) = SplitQuantity::new(carry, *word).pair();
+            }
+            words[i] = carry;
+        }
+        words
+            .into_iter()
+            .rev()
+            .find(|word| word.value() != 0.0)
+            .is_some_and(|word| word.value() > 0.0)
     }
 
     fn sample(start: Time<S, F>, offset: i128) -> Time<S, F> {
@@ -377,6 +413,73 @@ mod tests {
         assert_eq!(s.next(), None);
         assert_eq!(s.remaining(), 0);
     }
+    fn split(hi: f64, lo: f64) -> Time<TT> {
+        Time::try_from_raw_j2000_seconds_split(Second::new(hi), Second::new(lo)).unwrap()
+    }
+
+    #[test]
+    fn distinct_high_words_keep_the_low_word_in_the_count() {
+        let half = 1_u64 << 52;
+        let base = (2 * half - 2) * 8;
+        // A scalar difference would lose two complete 125 ms samples.
+        for sign in [-1, 1] {
+            let start = split(-(half as f64), -0.125);
+            for (extra, count) in [(-0.25e-9, base + 2), (0., base + 2), (0.25e-9, base + 3)] {
+                let end = split((half - 2) as f64, 0.125 + extra);
+                let (a, b) = if sign > 0 { (start, end) } else { (end, start) };
+                let step = ExactDuration::from_nanos(sign * 125_000_000);
+                let series = TimeSeries::new(a, b, step);
+                let Ok(len) = usize::try_from(count) else {
+                    assert!(matches!(series, Err(TimeSeriesError::DurationOverflow)));
+                    continue;
+                };
+                let mut series = series.unwrap();
+                assert_eq!(series.len_total(), count);
+                assert_eq!(series.clone().count(), len);
+                let last = series.nth(len - 1).unwrap();
+                assert!(if sign > 0 { last < b } else { last > b });
+                assert_eq!(series.next(), None);
+                assert_eq!(series.remaining(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn split_domain_limits_are_not_rounded_to_nanoseconds() {
+        let half = (1_u64 << 52) as f64;
+        for sign in [-1, 1] {
+            let step = ExactDuration::from_nanos(sign * (1_i128 << 52) * 1_000_000_000);
+            let start = split(-half, 0.125);
+            for extra in [-0.25e-9, 0., 0.25e-9] {
+                let end = split(half, 0.125 + extra);
+                let (a, b) = if sign > 0 { (start, end) } else { (end, start) };
+                let series = TimeSeries::new(a, b, step);
+                if extra > 0. {
+                    assert!(matches!(series, Err(TimeSeriesError::DurationOverflow)));
+                } else {
+                    assert_eq!(series.unwrap().len(), 2);
+                }
+            }
+            let limit = sign as f64 * (1_u64 << 55) as f64;
+            assert_eq!(TimeSeries::new(t(limit), t(limit), step).unwrap().len(), 0);
+            let outside = split(limit, sign as f64 * 0.25e-9);
+            assert!(matches!(
+                TimeSeries::new(outside, outside, step),
+                Err(TimeSeriesError::DurationOverflow)
+            ));
+        }
+    }
+
+    #[test]
+    fn span_limit_preserves_residual_after_high_word_cancellation() {
+        let end = split((1_u64 << 53) as f64, -0.25);
+        for residual in [-1e-20, 0., 1e-20] {
+            let start = split(-0.25, residual);
+            let series = TimeSeries::new(start, end, ExactDuration::MAX);
+            assert_eq!(series.is_ok(), residual >= 0.);
+        }
+    }
+
     #[test]
     fn distant_sample_keeps_start_phase() {
         let start =
