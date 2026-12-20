@@ -127,8 +127,8 @@ impl<S: Scale, F: TimeFormat> Serialize for TaggedPeriod<S, F> {
     {
         let mut state = serializer.serialize_struct("TaggedPeriod", 3)?;
         state.serialize_field("scale", S::NAME)?;
-        state.serialize_field("start", &TaggedTime(self.0.start))?;
-        state.serialize_field("end", &TaggedTime(self.0.end))?;
+        state.serialize_field("start", &TaggedTime(self.0.start()))?;
+        state.serialize_field("end", &TaggedTime(self.0.end()))?;
         state.end()
     }
 }

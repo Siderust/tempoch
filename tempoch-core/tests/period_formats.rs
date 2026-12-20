@@ -18,8 +18,8 @@ fn period_formats_are_typed_and_share_canonical_storage() {
     let seconds: Period<TT, J2000s> = jd.to::<J2000s>();
     let default: Period<TT> = seconds;
     assert_eq!(default.to::<MJD>(), p);
-    assert_eq!(p.start.raw_seconds_pair(), jd.start.raw_seconds_pair());
-    assert_eq!(p.end.raw_seconds_pair(), jd.end.raw_seconds_pair());
+    assert_eq!(p.start().raw_seconds_pair(), jd.start().raw_seconds_pair());
+    assert_eq!(p.end().raw_seconds_pair(), jd.end().raw_seconds_pair());
     assert_eq!(
         core::mem::size_of::<Period<TT, MJD>>(),
         core::mem::size_of::<Period<TT>>()
@@ -50,10 +50,13 @@ fn format_roundtrip_preserves_compensated_low_word_and_interval_bounds() {
     let back: Period<TT> = jd.to::<J2000s>();
     assert_eq!(back, source);
     assert_eq!(
-        back.start.raw_seconds_pair(),
-        source.start.raw_seconds_pair()
+        back.start().raw_seconds_pair(),
+        source.start().raw_seconds_pair()
     );
-    assert_eq!(back.end.raw_seconds_pair(), source.end.raw_seconds_pair());
+    assert_eq!(
+        back.end().raw_seconds_pair(),
+        source.end().raw_seconds_pair()
+    );
     assert_eq!(back.length(), Second::new(10.0 + 1e-9));
 }
 
@@ -94,11 +97,11 @@ fn non_default_format_time_series_matches_period_endpoints() {
     let start = Time::<TT>::new(0.0).to::<MJD>();
     let end = Time::<TT>::new(3.0).to::<MJD>();
     let p = Period::<TT, MJD>::new(start, end);
-    let values: Vec<_> = TimeSeries::<TT, MJD>::new(p.start, p.end, ExactDuration::SECOND)
+    let values: Vec<_> = TimeSeries::<TT, MJD>::new(p.start(), p.end(), ExactDuration::SECOND)
         .unwrap()
         .collect();
     assert_eq!(values.len(), 3);
-    assert_eq!(values[0], p.start);
+    assert_eq!(values[0], p.start());
     assert_eq!(values[2], Time::<TT>::new(2.0).to::<MJD>());
 }
 
@@ -113,7 +116,10 @@ fn utc_civil_format_conversions_share_explicit_context() {
     let back: Period<UTC, MJD> = jd.to_with::<MJD>(&ctx).unwrap();
     assert_eq!(back, p);
     assert_eq!(p.try_to::<JD>().unwrap(), jd);
-    assert_eq!(back.start.raw_seconds_pair(), p.start.raw_seconds_pair());
+    assert_eq!(
+        back.start().raw_seconds_pair(),
+        p.start().raw_seconds_pair()
+    );
 }
 
 #[test]
@@ -140,8 +146,8 @@ fn scale_conversions_delegate_and_keep_format_tag() {
     let p = Period::<TT, MJD>::try_new(mjd(51_544.5), mjd(51_544.500_1)).unwrap();
     let ut1: Period<UT1, MJD> = p.to_with::<UT1>(&ctx).unwrap();
     let back: Period<TT, MJD> = ut1.to_with::<TT>(&ctx).unwrap();
-    assert!((back.start.to::<J2000s>() - p.start.to::<J2000s>()).abs() < Second::new(1e-6));
-    assert!((back.end.to::<J2000s>() - p.end.to::<J2000s>()).abs() < Second::new(1e-6));
+    assert!((back.start().to::<J2000s>() - p.start().to::<J2000s>()).abs() < Second::new(1e-6));
+    assert!((back.end().to::<J2000s>() - p.end().to::<J2000s>()).abs() < Second::new(1e-6));
     let tai: Period<TAI, MJD> = p.to::<TAI>();
     assert_eq!(tai.to::<TT>(), p);
 }
@@ -182,8 +188,8 @@ fn tagged_period_serde_preserves_split_seconds_independent_of_format() {
     assert_eq!(canonical.0, p.to::<J2000s>());
 
     let single: TaggedTime<TT, MJD> =
-        serde_json::from_value(serde_json::to_value(TaggedTime(p.start)).unwrap()).unwrap();
-    assert_eq!(single.0, p.start);
+        serde_json::from_value(serde_json::to_value(TaggedTime(p.start())).unwrap()).unwrap();
+    assert_eq!(single.0, p.start());
 }
 
 #[cfg(feature = "serde")]

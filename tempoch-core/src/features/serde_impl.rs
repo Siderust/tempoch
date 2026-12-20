@@ -69,8 +69,8 @@ where
         S: Serializer,
     {
         let mut state = serializer.serialize_struct("Interval", 2)?;
-        state.serialize_field("start", &self.start)?;
-        state.serialize_field("end", &self.end)?;
+        state.serialize_field("start", &self.start())?;
+        state.serialize_field("end", &self.end())?;
         state.end()
     }
 }

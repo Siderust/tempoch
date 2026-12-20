@@ -39,14 +39,25 @@ fn partial_min<T: PartialOrd + Copy>(a: T, b: T) -> T {
 
 /// Half-open time interval `[start, end)`.
 ///
+/// Equal bounds denote the empty set. Ordered infinities may delimit
+/// unbounded intervals on axes supporting them. They are sentinel bounds,
+/// outside the domain of civil and model-dependent conversions.
+/// Use [Self::try_new] to replace a bound and [Self::start] / [Self::end]
+/// to read it. For set operations all endpoints must be mutually comparable.
+///
+/// ```compile_fail
+/// let mut p = tempoch_core::Interval::<i32>::new(0, 1);
+/// p.start = 2;
+/// ```
+///
 /// Half-open intervals are convenient for period arithmetic because adjacent
 /// intervals such as `[a, b)` and `[b, c)` touch without overlapping.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Interval<T: Copy + PartialOrd> {
     /// Inclusive lower bound.
-    pub start: T,
+    start: T,
     /// Exclusive upper bound.
-    pub end: T,
+    end: T,
 }
 
 impl<T> fmt::Display for Interval<T>
@@ -86,7 +97,21 @@ pub type Period<S, F = crate::format::J2000s> = Interval<Time<S, F>>;
 
 /// Conversions of a `Period` reuse exactly the conversion targets of `Time`.
 impl<S: crate::model::scale::Scale, F: crate::format::TimeFormat> Interval<Time<S, F>> {
-    /// Infallibly convert both endpoints to a supported format or scale target.
+    fn converted<U: Copy + PartialOrd>(
+        &self,
+        start: U,
+        end: U,
+    ) -> Result<Interval<U>, crate::ConversionError> {
+        let result =
+            Interval::try_new(start, end).map_err(|_| crate::ConversionError::OutOfRange)?;
+        if result.is_empty() != self.is_empty() {
+            return Err(crate::ConversionError::OutOfRange);
+        }
+        Ok(result)
+    }
+
+    /// Convert both endpoints. Panics if the conversion reverses or collapses
+    /// the interval. Use [Self::try_to] for checked output bounds.
     #[allow(private_bounds)]
     #[inline]
     pub fn to<T>(self) -> Interval<T::Output>
@@ -94,7 +119,8 @@ impl<S: crate::model::scale::Scale, F: crate::format::TimeFormat> Interval<Time<
         T: crate::InfallibleConversionTarget<S, F>,
         T::Output: Copy + PartialOrd,
     {
-        Interval::new(self.start.to::<T>(), self.end.to::<T>())
+        self.converted(self.start.to::<T>(), self.end.to::<T>())
+            .expect("conversion must preserve interval ordering")
     }
 
     /// Fallibly convert both endpoints, propagating conversion errors.
@@ -105,10 +131,7 @@ impl<S: crate::model::scale::Scale, F: crate::format::TimeFormat> Interval<Time<
         T: crate::ConversionTarget<S, F>,
         T::Output: Copy + PartialOrd,
     {
-        Ok(Interval::new(
-            self.start.try_to::<T>()?,
-            self.end.try_to::<T>()?,
-        ))
+        self.converted(self.start.try_to::<T>()?, self.end.try_to::<T>()?)
     }
 
     /// Convert both endpoints using a shared, explicit time-data context.
@@ -122,25 +145,30 @@ impl<S: crate::model::scale::Scale, F: crate::format::TimeFormat> Interval<Time<
         T: crate::ContextConversionTarget<S, F>,
         T::Output: Copy + PartialOrd,
     {
-        Ok(Interval::new(
-            self.start.to_with::<T>(ctx)?,
-            self.end.to_with::<T>(ctx)?,
-        ))
+        self.converted(self.start.to_with::<T>(ctx)?, self.end.to_with::<T>(ctx)?)
     }
 }
 
 impl<T: Copy + PartialOrd> Interval<T> {
-    /// Construct without validation.
-    ///
-    /// This accepts any `start`/`end` pair, including reversed or NaN-like
-    /// endpoints. Prefer [`try_new`](Self::try_new) when the bounds come from
-    /// computation or external input.
-    #[inline]
+    /// Inclusive lower bound.
+    pub fn start(&self) -> T {
+        self.start
+    }
+    /// Exclusive upper bound.
+    pub fn end(&self) -> T {
+        self.end
+    }
+    pub fn is_empty(&self) -> bool {
+        self.start == self.end
+    }
+    /// Half-open membership.
+    pub fn contains(&self, value: T) -> bool {
+        self.start <= value && value < self.end
+    }
+    /// Construct from known ordered endpoints.
+    /// Panics on reversed or unordered inputs. Use [Self::try_new] for external data.
     pub fn new<S: Into<T>, E: Into<T>>(start: S, end: E) -> Self {
-        Self {
-            start: start.into(),
-            end: end.into(),
-        }
+        Self::try_new(start, end).expect("interval requires start <= end")
     }
 
     /// Validating constructor: rejects `!(start <= end)` (e.g. reversed bounds or unordered floats such as NaN).
@@ -182,6 +210,9 @@ impl<T: Copy + PartialOrd> Interval<T> {
     /// interval that would invent coverage through the gap.
     #[inline]
     pub fn union(&self, other: &Self) -> Vec<Self> {
+        if self.is_empty() || other.is_empty() {
+            return Self::normalize(&[*self, *other]);
+        }
         if self.start <= other.end && other.start <= self.end {
             vec![Self::new(
                 partial_min(self.start, other.start),
@@ -206,7 +237,7 @@ impl<T: Copy + PartialOrd> Interval<T> {
         let mut gaps = Vec::with_capacity(periods.len().saturating_add(1));
         let mut cursor = self.start;
         for p in periods {
-            if p.end <= cursor {
+            if p.is_empty() || p.end <= cursor {
                 continue;
             }
             if p.start >= self.end {
@@ -322,10 +353,10 @@ impl<T: Copy + PartialOrd> Interval<T> {
     /// This is useful for normalizing hand-built or concatenated period lists
     /// before later set operations.
     pub fn normalize(periods: &[Self]) -> Vec<Self> {
-        if periods.is_empty() {
-            return Vec::new();
+        let mut sorted: Vec<_> = periods.iter().copied().filter(|p| !p.is_empty()).collect();
+        if sorted.is_empty() {
+            return sorted;
         }
-        let mut sorted: Vec<_> = periods.to_vec();
         sorted.sort_unstable_by(|a, b| {
             a.start
                 .partial_cmp(&b.start)
@@ -352,6 +383,9 @@ impl<T: Copy + PartialOrd> Interval<T> {
         T: core::ops::Sub<Output = crate::qtty::Quantity<U>>,
         U: crate::qtty::time::TimeUnit,
     {
+        if self.is_empty() {
+            return crate::qtty::Quantity::new(0.);
+        }
         self.end - self.start
     }
 
@@ -412,6 +446,30 @@ mod tests {
     #[cfg(feature = "serde")]
     use serde_json::json;
 
+    #[test]
+    fn empty_and_unbounded() {
+        let all = Interval::<f64>::try_new(f64::NEG_INFINITY, f64::INFINITY).unwrap();
+        let empty = Interval::<f64>::try_new(1., 1.).unwrap();
+        assert!(!empty.contains(1.));
+        assert_eq!(all.complement(&[empty]), vec![all]);
+        assert!(empty.union(&empty).is_empty());
+        assert_eq!(all.union(&empty), vec![all]);
+        assert!(all.contains(0.));
+        assert!(!all.contains(f64::INFINITY));
+        let p = Period::<TT>::new(
+            crate::Time::<TT>::new(f64::NEG_INFINITY),
+            crate::Time::<TT>::new(f64::INFINITY),
+        );
+        assert_eq!(
+            p.try_to::<MJD>().unwrap().end().raw().value(),
+            f64::INFINITY
+        );
+    }
+    #[test]
+    #[should_panic(expected = "interval requires")]
+    fn invalid_known_bounds() {
+        Interval::<i32>::new(3, 2);
+    }
     #[test]
     fn try_new_rejects_reversed() {
         assert_eq!(
@@ -566,7 +624,7 @@ mod tests {
 
     #[test]
     fn validate_detects_invalid_interval() {
-        // Interval::new does not validate; create one with start > end directly
+        // Forge an internal invalid fixture to exercise defensive checks.
         let periods = vec![Interval::<f64> {
             start: 5.0,
             end: 1.0,
@@ -601,7 +659,10 @@ mod tests {
             Err(PeriodListError::Unsorted { index: 1 })
         );
 
-        let invalid_outer = Interval::<f64>::new(10.0_f64, 0.0);
+        let invalid_outer = Interval::<f64> {
+            start: 10.,
+            end: 0.,
+        };
         assert_eq!(
             invalid_outer.try_complement(&[]),
             Err(PeriodListError::InvalidInterval { index: 0 })
