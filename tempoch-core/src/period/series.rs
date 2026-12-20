@@ -7,8 +7,16 @@
 //! `[start, end)` with an [`crate::ExactDuration`] step. It uses the same
 //! scale and format tags as [`crate::Period`]. The step is exact in
 //! nanoseconds; the produced `Time<S, F>` values inherit split-f64 storage of
-//! `Time<S, F>` (see `foundation::duration` for the W1 caveat that exactness
-//! lives in the duration container, not in instant storage).
+//! `Time<S, F>`. Both constructors accept either direction. A descending
+//! sequence includes start and excludes end. Equal endpoints are empty.
+//! Bounds are compared as stored, without snapping the endpoint to a
+//! nanosecond. Even a nonempty sub-nanosecond span includes its start.
+//!
+//! The supported domain is finite coordinates within ±2^55 seconds of the
+//! origin, span at most 2^53 seconds and at most usize::MAX samples.
+//! This keeps integer second offsets exact in binary64 and residuals below
+//! 16 seconds. Their rounding errors are below 0.001 ns. Comparisons closer
+//! than this tolerance use the actual split representation of each sample.
 //!
 //! # Examples
 //!
@@ -26,17 +34,17 @@ use crate::format::TimeFormat;
 use crate::foundation::duration::{DurationError, ExactDuration};
 use crate::model::scale::CoordinateScale;
 use crate::model::time::Time;
+use crate::qtty::Second;
+use affn::algebra::SplitQuantity;
 
 /// Error returned when a [`TimeSeries`] cannot be constructed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeSeriesError {
     /// Step was zero — the iterator would not terminate.
     ZeroStep,
-    /// `end < start` — the half-open range is empty in the forward direction;
-    /// callers wanting reverse iteration should use [`TimeSeries::new_with_step`]
-    /// with a negative [`ExactDuration`].
+    /// The step points away from the endpoint.
     EmptyForwardRange,
-    /// The end-start duration overflows the i128 nanosecond representation.
+    /// The coordinates, span or sample count exceed the supported domain.
     DurationOverflow,
 }
 
@@ -44,11 +52,9 @@ impl core::fmt::Display for TimeSeriesError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ZeroStep => f.write_str("TimeSeries step must be non-zero"),
-            Self::EmptyForwardRange => {
-                f.write_str("TimeSeries::new requires end >= start; use new_with_step with a negative step for descending series")
-            }
+            Self::EmptyForwardRange => f.write_str("TimeSeries step points away from end"),
             Self::DurationOverflow => {
-                f.write_str("TimeSeries range exceeds i128 nanosecond capacity")
+                f.write_str("TimeSeries coordinate, span or sample count exceeds capacity")
             }
         }
     }
@@ -71,10 +77,6 @@ impl From<DurationError> for TimeSeriesError {
 #[derive(Debug, Clone)]
 pub struct TimeSeries<S: CoordinateScale, F: TimeFormat = crate::format::J2000s> {
     start: Time<S, F>,
-    #[allow(dead_code)]
-    /// Total nanoseconds covered by the half-open range; retained for debug
-    /// inspection and future range introspection helpers.
-    span_nanos: i128,
     step_nanos: i128,
     /// Items already produced.
     cursor: u64,
@@ -83,10 +85,8 @@ pub struct TimeSeries<S: CoordinateScale, F: TimeFormat = crate::format::J2000s>
 }
 
 impl<S: CoordinateScale, F: TimeFormat> TimeSeries<S, F> {
-    /// Build a forward-stepping series `[start, end)` with positive step.
-    ///
-    /// Returns [`TimeSeriesError::EmptyForwardRange`] if `end < start`,
-    /// [`TimeSeriesError::ZeroStep`] if `step.is_zero()`.
+    /// Sample from start toward (but excluding) end. Rejects zero steps,
+    /// mismatched directions and ranges outside the module limits.
     pub fn new(
         start: Time<S, F>,
         end: Time<S, F>,
@@ -95,54 +95,50 @@ impl<S: CoordinateScale, F: TimeFormat> TimeSeries<S, F> {
         if step.is_zero() {
             return Err(TimeSeriesError::ZeroStep);
         }
-        let span = end.diff_exact(start)?;
-        let span_nanos = span.as_nanos_i128();
-        let step_nanos = step.as_nanos_i128();
-        if span_nanos == 0 {
-            // Empty but valid (zero-length half-open range).
-            return Ok(Self {
-                start,
-                span_nanos: 0,
-                step_nanos,
-                cursor: 0,
-                len: 0,
-            });
+        for point in [start, end] {
+            let (hi, lo) = point.raw_seconds_pair();
+            if !hi.is_finite() || !lo.is_finite() || hi.value().abs() > (1_u64 << 55) as f64 {
+                return Err(TimeSeriesError::DurationOverflow);
+            }
         }
-        // Forward iteration requires the signs of span and step to agree, and
-        // the magnitude of |span| / |step| to bound the count.
-        if span_nanos.signum() != step_nanos.signum() {
+        let reverse = step.is_negative();
+        if start != end && (end < start) != reverse {
             return Err(TimeSeriesError::EmptyForwardRange);
         }
-        // Number of items: ceil(|span| / |step|) for a half-open range with
-        // strict containment of every step beyond start, BUT half-open
-        // semantics on `end` means we use floor and exclude any final point
-        // that would land exactly on `end`. Formally:
-        //   n = ceil(span / step)  if step doesn't divide span
-        //   n = span / step        otherwise (the last sample equals end, excluded)
-        let len = {
-            let span_abs = span_nanos.unsigned_abs();
-            let step_abs = step_nanos.unsigned_abs();
-            let q = span_abs / step_abs;
-            let r = span_abs % step_abs;
-            if r == 0 {
-                if q > u64::MAX as u128 {
-                    return Err(TimeSeriesError::DurationOverflow);
-                }
-                q as u64
-            } else {
-                if q >= u64::MAX as u128 {
-                    return Err(TimeSeriesError::DurationOverflow);
-                }
-                (q + 1) as u64
-            }
-        };
+        let span = end.diff_exact(start)?.as_nanos_i128().unsigned_abs();
+        if span > (1u128 << 53) * 1_000_000_000 {
+            return Err(TimeSeriesError::DurationOverflow);
+        }
+        let step_nanos = step.as_nanos_i128();
+        let stride = step_nanos.unsigned_abs();
+        // Only the last grid point at or below the rounded span can be
+        // ambiguous. Test that point against the unrounded split endpoint.
+        let index = span / stride;
+        let offset = index as i128 * step_nanos;
+        let last = Self::sample(start, offset);
+        let inside = if reverse { last > end } else { last < end };
+        let count = index + u128::from(inside);
+        let len = usize::try_from(count).map_err(|_| TimeSeriesError::DurationOverflow)? as u64;
         Ok(Self {
             start,
-            span_nanos,
             step_nanos,
             cursor: 0,
             len,
         })
+    }
+
+    fn sample(start: Time<S, F>, offset: i128) -> Time<S, F> {
+        if offset == 0 {
+            return start;
+        }
+        // Add the exactly representable whole seconds to the high word
+        // before combining residuals. Adding them to the low word first
+        // would discard the start phase at large offsets.
+        let (hi, lo) = start.raw_seconds_pair();
+        let whole = Second::new((offset / 1_000_000_000) as f64);
+        let fraction = Second::new((offset % 1_000_000_000) as f64 * 1e-9);
+        let (sum, error) = SplitQuantity::new(hi, whole).pair();
+        Time::from_split(sum, (error + lo) + fraction)
     }
 
     /// Build a series allowing reverse iteration via a negative step.
@@ -175,16 +171,10 @@ impl<S: CoordinateScale, F: TimeFormat> TimeSeries<S, F> {
     }
 
     /// The `n`th item, computed from `start` (NOT by repeated addition).
-    /// Returns `None` if `n >= len_total()` or if the computed offset overflows
-    /// the `i64` seconds range (extremely large series only).
+    /// Returns None only for indices outside the original series.
     pub fn nth_item(&self, n: u64) -> Option<Time<S, F>> {
-        if n >= self.len {
-            return None;
-        }
-        let total_nanos = (n as i128).checked_mul(self.step_nanos)?;
-        self.start
-            .try_add_exact(ExactDuration::from_nanos(total_nanos))
-            .ok()
+        // Construction bounds every in-range product by the span.
+        (n < self.len).then(|| Self::sample(self.start, i128::from(n) * self.step_nanos))
     }
 }
 
@@ -202,16 +192,16 @@ impl<S: CoordinateScale, F: TimeFormat> Iterator for TimeSeries<S, F> {
 
     fn size_hint(&self) -> (usize, Option<usize>) {
         let remaining = self.remaining();
-        let cap = remaining.min(usize::MAX as u64) as usize;
+        let cap = remaining as usize;
         (cap, Some(cap))
     }
 
     fn count(self) -> usize {
-        self.remaining().min(usize::MAX as u64) as usize
+        self.remaining() as usize
     }
 
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
-        self.cursor = self.cursor.saturating_add(n as u64);
+        self.cursor = self.cursor.saturating_add(n as u64).min(self.len);
         self.next()
     }
 }
@@ -221,7 +211,7 @@ impl<S: CoordinateScale, F: TimeFormat> ExactSizeIterator for TimeSeries<S, F> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::qtty::Second;
+
     use crate::{Time, TT};
 
     fn t(s: f64) -> Time<TT> {
@@ -332,5 +322,70 @@ mod tests {
         assert_eq!(s.len_total(), 10);
         assert!(s.nth_item(10).is_none(), "expected None at len boundary");
         assert!(s.nth_item(100).is_none(), "expected None well past end");
+    }
+
+    #[test]
+    fn split_grid_membership() {
+        for direction in [-1, 1] {
+            let start = t(1e16);
+            for (ns, count) in [(0.01, 1), (0.99, 1), (1., 1), (1.01, 2), (4.1, 5)] {
+                let end = Time::try_from_raw_j2000_seconds_split(
+                    Second::new(1e16),
+                    Second::new(direction as f64 * ns * 1e-9),
+                )
+                .unwrap();
+                let mut series =
+                    TimeSeries::new(start, end, ExactDuration::from_nanos(direction)).unwrap();
+                assert_eq!(series.len(), count);
+                for i in 0..count {
+                    assert_eq!(series.clone().count(), count - i);
+                    assert_eq!(series.size_hint(), (count - i, Some(count - i)));
+                    let sample = series.next().unwrap();
+                    assert_eq!(sample, series.nth_item(i as u64).unwrap());
+                    assert_eq!(
+                        sample.diff_exact(start).unwrap().as_nanos_i128(),
+                        direction * i as i128
+                    );
+                    assert!(if direction < 0 {
+                        sample > end
+                    } else {
+                        sample < end
+                    });
+                }
+                assert_eq!(series.remaining(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn capacity_and_exhaustion() {
+        let end = t(0.).add_exact(ExactDuration::from_nanos(3));
+        assert_eq!(
+            TimeSeries::new(t(0.), end, ExactDuration::NANOSECOND)
+                .unwrap()
+                .len(),
+            3
+        );
+        for end in [f64::INFINITY, 1e30, 2e10] {
+            assert!(TimeSeries::new(t(0.), t(end), ExactDuration::NANOSECOND).is_err());
+        }
+        let wide = TimeSeries::new(t(0.), t(5.), ExactDuration::NANOSECOND);
+        assert_eq!(wide.is_ok(), usize::BITS >= 64);
+        let mut s = TimeSeries::new(t(1.), t(0.), ExactDuration::MIN).unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s.nth(usize::MAX), None);
+        assert_eq!(s.next(), None);
+        assert_eq!(s.remaining(), 0);
+    }
+    #[test]
+    fn distant_sample_keeps_start_phase() {
+        let start =
+            Time::<TT>::try_from_raw_j2000_seconds_split(Second::new(1e9), Second::new(1e-9))
+                .unwrap();
+        let s = TimeSeries::new(start, t(3e9), ExactDuration::SECOND).unwrap();
+        assert_eq!(
+            s.nth_item(1_000_000_000).unwrap().raw_seconds_pair().1,
+            Second::new(1e-9)
+        );
     }
 }
