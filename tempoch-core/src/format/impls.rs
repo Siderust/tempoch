@@ -24,7 +24,7 @@ impl<S: CoordinateScale> FormatForScale<S> for J2000s {
 
     #[inline]
     fn try_into_time(raw: Second, _ctx: &TimeContext) -> Result<Time<S, Self>, ConversionError> {
-        Ok(<Self as InfallibleFormatForScale<S>>::into_time(raw))
+        Time::<S>::from_raw_j2000_seconds(raw)
     }
 }
 
@@ -51,7 +51,11 @@ impl<S: ContinuousScale> FormatForScale<S> for JD {
 
     #[inline]
     fn try_into_time(raw: Day, _ctx: &TimeContext) -> Result<Time<S, Self>, ConversionError> {
-        Ok(<Self as InfallibleFormatForScale<S>>::into_time(raw))
+        let seconds = day_to_j2000_seconds::<JD>(raw);
+        if raw.is_finite() && !seconds.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        Time::<S>::from_raw_j2000_seconds(seconds).map(Time::reinterpret)
     }
 }
 
@@ -80,7 +84,11 @@ impl<S: ContinuousScale> FormatForScale<S> for MJD {
 
     #[inline]
     fn try_into_time(raw: Day, _ctx: &TimeContext) -> Result<Time<S, Self>, ConversionError> {
-        Ok(<Self as InfallibleFormatForScale<S>>::into_time(raw))
+        let seconds = day_to_j2000_seconds::<MJD>(raw);
+        if raw.is_finite() && !seconds.is_finite() {
+            return Err(ConversionError::NonFinite);
+        }
+        Time::<S>::from_raw_j2000_seconds(seconds).map(Time::reinterpret)
     }
 }
 
@@ -170,7 +178,7 @@ impl FormatForScale<TAI> for GPS {
 
     #[inline]
     fn try_into_time(raw: Second, _ctx: &TimeContext) -> Result<Time<TAI, Self>, ConversionError> {
-        Ok(<Self as InfallibleFormatForScale<TAI>>::into_time(raw))
+        Time::<TAI>::from_raw_gps_seconds(raw).map(Time::reinterpret)
     }
 }
 

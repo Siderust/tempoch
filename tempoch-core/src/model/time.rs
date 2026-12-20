@@ -22,7 +22,7 @@ use affn::algebra::{Space, SplitPoint1, SplitQuantity};
 /// Split-axis scalars must not be NaN; ±∞ may be stored but many conversions still reject them.
 #[inline]
 fn coordinate_pair_ok(hi: f64, lo: f64) -> bool {
-    !hi.is_nan() && !lo.is_nan() && !(hi + lo).is_nan()
+    !(hi + lo).is_nan() && ((hi + lo).is_finite() || hi.is_infinite() || lo.is_infinite())
 }
 
 #[derive(Copy, Clone)]
@@ -274,30 +274,49 @@ impl<S: CoordinateScale, F: InfallibleFormatForScale<S>> Time<S, F> {
 }
 
 impl<S: CoordinateScale, F: TimeFormat> Time<S, F> {
-    /// Exact-precision duration from `other` to `self`.
-    ///
-    /// Unlike the [`Sub`] implementation that returns a `Quantity<F::Unit>`
-    /// (and therefore goes through `f64`), this method projects the difference
-    /// into [`crate::ExactDuration`], which has 1 ns resolution.
-    ///
-    /// **Precision note:** `Time<S>` stores instants as a compensated split-f64
-    /// pair, preserving small differences between nearby coordinates. The
-    /// displacement is then collapsed to `f64` before nanosecond projection;
-    /// large separations can therefore lose nanoseconds. The high word's ULP
-    /// alone does not describe the precision of the compensated pair.
-    ///
-    /// Returns [`crate::DurationError::Overflow`] only if the difference is
-    /// outside the i128-nanosecond range (≈ ±5.4 × 10²¹ yr), which is unreachable
-    /// for any physical astronomy use case.
-    #[inline]
+    /// Project the compensated difference onto integral nanoseconds.
+    /// Whole seconds are scaled in i128. Only the fractional residual is
+    /// rounded (nearest ns, ties away from zero). Finite split storage
+    /// limits precision at extreme magnitudes. This is numerical resolution,
+    /// independent of the accuracy of any time scale model.
     pub fn diff_exact(self, other: Self) -> Result<crate::ExactDuration, crate::DurationError> {
-        let delta: Second = self.instant - other.instant;
-        crate::ExactDuration::try_from_quantity(delta)
+        use crate::{DurationError, ExactDuration};
+        let (a, b) = self.split_seconds();
+        let (c, d) = other.split_seconds();
+        if !a.is_finite() || !c.is_finite() {
+            return Err(DurationError::NonFinite);
+        }
+        let (hi, lo) = SplitQuantity::new(a, -c).pair();
+        if !hi.is_finite() {
+            return Err(DurationError::Overflow);
+        }
+        let residual = (b - d) + lo;
+        let seconds = (hi.value() as i128)
+            .checked_add(residual.value() as i128)
+            .ok_or(DurationError::Overflow)?;
+        let base = seconds
+            .checked_mul(1_000_000_000)
+            .ok_or(DurationError::Overflow)?;
+        let fraction = (hi - hi.trunc()) + (residual - residual.trunc());
+        // A residual can have the opposite sign from the total. At a tie
+        // choose the side farther from zero for the complete difference.
+        let ns = fraction.to::<qtty::unit::Nanosecond>();
+        let rounded = if (ns - ns.trunc()).abs().value() == 0.5
+            && base.signum() != 0
+            && base.signum() != ns.value().signum() as i128
+        {
+            ns.trunc()
+        } else {
+            ns.round()
+        };
+        ExactDuration::from_nanos(base)
+            .checked_add(ExactDuration::from_nanos(rounded.value() as i128))
     }
 
     /// Shift this instant by an [`crate::ExactDuration`], returning `Err` if the
     /// duration's seconds component exceeds the `i64` range (≈ ±292 billion years).
     ///
+    /// Nonfinite epochs and displacements that fail a nanosecond round trip are rejected.
     /// **Precision note:** The duration is split into a whole-second component and
     /// a sub-second nanosecond remainder, each added to the compensated split-f64
     /// storage separately. The whole-second part is an integer `f64` (exact for
@@ -311,11 +330,18 @@ impl<S: CoordinateScale, F: TimeFormat> Time<S, F> {
         delta: crate::ExactDuration,
     ) -> Result<Self, crate::foundation::duration::DurationError> {
         let (whole_secs, sub_nanos) = delta.as_seconds_i64_nanos_checked()?;
+        if !self.split_seconds().0.is_finite() {
+            return Err(crate::DurationError::NonFinite);
+        }
         let t = self.instant + Second::new(whole_secs as f64);
-        Ok(Self {
+        let shifted = Self {
             instant: t + Second::new(sub_nanos as f64 * 1e-9),
             _fmt: PhantomData,
-        })
+        };
+        if shifted.diff_exact(self)? != delta {
+            return Err(crate::DurationError::Overflow);
+        }
+        Ok(shifted)
     }
 
     /// Shift this instant backward by an [`crate::ExactDuration`], returning `Err`
@@ -328,17 +354,23 @@ impl<S: CoordinateScale, F: TimeFormat> Time<S, F> {
         delta: crate::ExactDuration,
     ) -> Result<Self, crate::foundation::duration::DurationError> {
         let (whole_secs, sub_nanos) = delta.as_seconds_i64_nanos_checked()?;
+        if !self.split_seconds().0.is_finite() {
+            return Err(crate::DurationError::NonFinite);
+        }
         let t = self.instant - Second::new(whole_secs as f64);
-        Ok(Self {
+        let shifted = Self {
             instant: t - Second::new(sub_nanos as f64 * 1e-9),
             _fmt: PhantomData,
-        })
+        };
+        if self.diff_exact(shifted)? != delta {
+            return Err(crate::DurationError::Overflow);
+        }
+        Ok(shifted)
     }
 
     /// Shift this instant by an [`crate::ExactDuration`].
     ///
-    /// **Panics** if the duration's seconds component exceeds the `i64` range
-    /// (≈ ±292 billion years). Use [`try_add_exact`](Self::try_add_exact) for
+    /// **Panics** on nonfinite input, precision loss or overflow. Use [`try_add_exact`](Self::try_add_exact) for
     /// the fallible variant that returns `Err` instead.
     ///
     /// See [`try_add_exact`](Self::try_add_exact) for precision notes.
@@ -350,7 +382,7 @@ impl<S: CoordinateScale, F: TimeFormat> Time<S, F> {
 
     /// Shift this instant backward by an [`crate::ExactDuration`].
     ///
-    /// **Panics** if the duration's seconds component exceeds the `i64` range.
+    /// **Panics** on nonfinite input, precision loss or overflow.
     /// Use [`try_sub_exact`](Self::try_sub_exact) for the fallible variant.
     ///
     /// See [`try_add_exact`](Self::try_add_exact) for precision notes.
@@ -360,30 +392,34 @@ impl<S: CoordinateScale, F: TimeFormat> Time<S, F> {
             .expect("ExactDuration::sub_exact: duration exceeds i64 seconds range")
     }
 
-    /// Round this instant to the nearest multiple of `quantum` measured from
-    /// `epoch`. Banker's rounding (half-to-even) at the quantum boundary.
-    /// Returns `self` unchanged on overflow.
-    pub fn round_to_epoch(self, epoch: Self, quantum: crate::ExactDuration) -> Self {
-        match self.diff_exact(epoch) {
-            Ok(d) => epoch.add_exact(d.round_to(quantum)),
-            Err(_) => self,
-        }
+    /// Round the nanosecond displacement from epoch at a positive quantum.
+    /// Nearest rounding uses ties to even. Propagates projection and shift errors.
+    pub fn round_to_epoch(
+        self,
+        epoch: Self,
+        quantum: crate::ExactDuration,
+    ) -> Result<Self, crate::DurationError> {
+        epoch.try_add_exact(self.diff_exact(epoch)?.checked_round_to(quantum)?)
     }
 
-    /// Floor this instant toward `epoch − ∞` at `quantum`.
-    pub fn floor_to_epoch(self, epoch: Self, quantum: crate::ExactDuration) -> Self {
-        match self.diff_exact(epoch) {
-            Ok(d) => epoch.add_exact(d.floor_to(quantum)),
-            Err(_) => self,
-        }
+    /// Floor the nanosecond displacement from epoch at a positive quantum.
+    /// Nearest rounding uses ties to even. Propagates projection and shift errors.
+    pub fn floor_to_epoch(
+        self,
+        epoch: Self,
+        quantum: crate::ExactDuration,
+    ) -> Result<Self, crate::DurationError> {
+        epoch.try_add_exact(self.diff_exact(epoch)?.checked_floor_to(quantum)?)
     }
 
-    /// Ceil this instant toward `epoch + ∞` at `quantum`.
-    pub fn ceil_to_epoch(self, epoch: Self, quantum: crate::ExactDuration) -> Self {
-        match self.diff_exact(epoch) {
-            Ok(d) => epoch.add_exact(d.ceil_to(quantum)),
-            Err(_) => self,
-        }
+    /// Ceil the nanosecond displacement from epoch at a positive quantum.
+    /// Nearest rounding uses ties to even. Propagates projection and shift errors.
+    pub fn ceil_to_epoch(
+        self,
+        epoch: Self,
+        quantum: crate::ExactDuration,
+    ) -> Result<Self, crate::DurationError> {
+        epoch.try_add_exact(self.diff_exact(epoch)?.checked_ceil_to(quantum)?)
     }
 }
 
@@ -456,8 +492,8 @@ impl<S: Scale, F: TimeFormat> Time<S, F> {
 impl<S: Scale, F: FormatForScale<S>> Time<S, F> {
     /// Fallible constructor from an encoded scalar.
     ///
-    /// Only surfaces **domain** failures from format decoding (UTC policy, leap seconds, ranges, …).
-    /// Scalar hygiene is a caller precondition: **NaN must not be passed**; ±∞ is accepted only where the format decoder tolerates it.
+    /// Returns domain errors and rejects NaN or finite day values overflowing seconds.
+    /// Infinite sentinels are supported for continuous coordinates, not civil UTC dates.
     #[inline]
     pub fn try_new(raw: Quantity<F::Unit>) -> Result<Self, ConversionError> {
         F::try_into_time(raw, &TimeContext::new())
@@ -770,5 +806,54 @@ mod tests {
     fn add_exact_panics_on_overflow() {
         let t = j2000_tai();
         let _ = t.add_exact(ExactDuration::MAX);
+    }
+}
+
+#[cfg(test)]
+mod numerical_contract {
+    use super::*;
+    use crate::{DurationError, ExactDuration as D, JD};
+    #[test]
+    fn signed_edges() {
+        for (ns, n) in [(0.49, 0), (0.5, 1), (0.51, 1), (1.5, 2)] {
+            for sign in [-1, 1] {
+                assert_eq!(
+                    D::try_from_quantity(Second::new(sign as f64 * ns * 1e-9)).unwrap(),
+                    D::from_nanos(sign * n)
+                );
+            }
+        }
+        assert!(D::MAX.checked_ceil_to(D::from_nanos(2)).is_err());
+        assert!(D::MIN.checked_floor_to(D::from_nanos(3)).is_err());
+        assert_eq!(D::from_nanos(i128::MAX - 1).round_to(D::MAX), D::MAX);
+    }
+    #[test]
+    fn split_precision() {
+        let epoch = Time::<TT>::new(1e16);
+        let below =
+            Time::<TT>::try_from_raw_j2000_seconds_split(Second::new(1e16), Second::new(-0.5e-9))
+                .unwrap();
+        assert_eq!(
+            below.diff_exact(Time::new(0.)).unwrap().as_nanos_i128(),
+            10_i128.pow(25)
+        );
+        let shifted = epoch.try_add_exact(D::NANOSECOND).unwrap();
+        assert_eq!(shifted.diff_exact(epoch), Ok(D::NANOSECOND));
+        assert_eq!(
+            shifted.diff_exact(Time::new(0.)).unwrap().as_nanos_i128(),
+            10_i128.pow(25) + 1
+        );
+        assert_eq!(
+            epoch.round_to_epoch(epoch, D::ZERO),
+            Err(DurationError::InvalidQuantum)
+        );
+        assert!(Time::<TT>::new(1e31)
+            .ceil_to_epoch(epoch, D::SECOND)
+            .is_err());
+        let infinity = Time::<TT>::new(f64::INFINITY);
+        assert!(infinity.try_add_exact(D::SECOND).is_err());
+        assert!(Time::<TT, JD>::try_new(qtty::Day::new(f64::MAX)).is_err());
+        assert!(Time::<TT>::try_new(Second::new(f64::NAN)).is_err());
+        assert!(Time::<TT, JD>::try_new(qtty::Day::new(f64::NAN)).is_err());
     }
 }
