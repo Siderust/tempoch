@@ -7,6 +7,13 @@
 //! instant type. It is parameterised on `T: Copy + PartialOrd` so that the
 //! same type works for `Time<S, F>` on any axis and format as well as for
 //! `chrono::DateTime<Utc>`.
+//!
+//! Canonical sets are sorted, nonempty components separated by strict gaps.
+//! Empty intervals contribute nothing, even inside another component.
+//! Touching intervals merge under union and have empty intersection.
+//! Sorted scans are linear. Use the checked variants for external lists,
+//! or [Interval::normalize] for arbitrary input order. All comparisons
+//! must belong to a single ordered domain.
 
 use core::fmt;
 
@@ -187,6 +194,19 @@ impl<T: Copy + PartialOrd> Interval<T> {
 
     // ── Pair operations ──────────────────────────────────────────────────────
 
+    /// Set inclusion. Every interval contains the empty set.
+    pub fn contains_interval(&self, other: &Self) -> bool {
+        other.is_empty() || (self.start <= other.start && other.end <= self.end)
+    }
+    /// True exactly when the intersection has positive extent.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.intersection(other).is_some()
+    }
+    /// Components left after removing the other half-open interval.
+    pub fn difference(&self, other: &Self) -> Vec<Self> {
+        self.complement(core::slice::from_ref(other))
+    }
+
     /// Overlap as a half-open range. Returns `None` if the intervals touch
     /// only at a point or do not overlap.
     #[inline]
@@ -200,14 +220,7 @@ impl<T: Copy + PartialOrd> Interval<T> {
         }
     }
 
-    /// Smallest interval covering both `self` and `other`, together with any
-    /// gap between them.
-    ///
-    /// Returns one interval when they overlap or touch, two when they are
-    /// strictly disjoint (sorted by start time).
-    ///
-    /// This pairwise API preserves disjointness instead of forcing a merged
-    /// interval that would invent coverage through the gap.
+    /// Canonical union of two intervals, with at most two components.
     #[inline]
     pub fn union(&self, other: &Self) -> Vec<Self> {
         if self.is_empty() || other.is_empty() {
@@ -234,27 +247,8 @@ impl<T: Copy + PartialOrd> Interval<T> {
     /// ignored except for how they advance the internal cursor.
     #[inline]
     pub fn complement(&self, periods: &[Self]) -> Vec<Self> {
-        let mut gaps = Vec::with_capacity(periods.len().saturating_add(1));
-        let mut cursor = self.start;
-        for p in periods {
-            if p.is_empty() || p.end <= cursor {
-                continue;
-            }
-            if p.start >= self.end {
-                break;
-            }
-            if p.start > cursor {
-                gaps.push(Self::new(cursor, p.start));
-            }
-            if p.end >= self.end {
-                return gaps;
-            }
-            cursor = p.end;
-        }
-        if cursor < self.end {
-            gaps.push(Self::new(cursor, self.end));
-        }
-        gaps
+        self.try_complement(periods)
+            .expect("expected sorted disjoint intervals")
     }
 
     /// Checked variant of [`complement`](Self::complement).
@@ -263,15 +257,13 @@ impl<T: Copy + PartialOrd> Interval<T> {
     /// non-overlapping, and internally valid before computing the complement.
     #[inline]
     pub fn try_complement(&self, periods: &[Self]) -> Result<Vec<Self>, PeriodListError> {
-        if self
-            .start
-            .partial_cmp(&self.end)
-            .is_none_or(|ordering| ordering == core::cmp::Ordering::Greater)
-        {
-            return Err(PeriodListError::InvalidInterval { index: 0 });
-        }
-        Self::validate(periods)?;
-        Ok(self.complement(periods))
+        Self::try_difference_many(core::slice::from_ref(self), periods)
+    }
+
+    fn comparable(&self, other: &Self) -> bool {
+        [self.start, self.end]
+            .iter()
+            .all(|v| v.partial_cmp(&other.start).is_some() && v.partial_cmp(&other.end).is_some())
     }
 
     // ── List operations (associated functions) ───────────────────────────────
@@ -289,7 +281,13 @@ impl<T: Copy + PartialOrd> Interval<T> {
             {
                 return Err(PeriodListError::InvalidInterval { index: i });
             }
+            if period.is_empty() {
+                continue;
+            }
             if let Some(previous) = prev {
+                if previous.end.partial_cmp(&period.start).is_none() {
+                    return Err(PeriodListError::InvalidInterval { index: i });
+                }
                 if previous
                     .start
                     .partial_cmp(&period.start)
@@ -308,74 +306,124 @@ impl<T: Copy + PartialOrd> Interval<T> {
 
     /// Intersection of two sorted, non-overlapping period lists. `O(n + m)`.
     pub fn intersect_many(a: &[Self], b: &[Self]) -> Vec<Self> {
-        let mut result = Vec::with_capacity(a.len().min(b.len()));
-        let (mut i, mut j) = (0, 0);
-        while i < a.len() && j < b.len() {
-            let start = partial_max(a[i].start, b[j].start);
-            let end = partial_min(a[i].end, b[j].end);
-            if start < end {
-                result.push(Self::new(start, end));
-            }
-            if a[i].end <= b[j].end {
-                i += 1;
-            } else {
-                j += 1;
-            }
-        }
-        result
+        Self::try_intersect_many(a, b).expect("expected sorted disjoint intervals")
     }
 
-    /// Checked variant of [`intersect_many`](Self::intersect_many).
-    ///
-    /// Validates both input lists before computing their intersection.
+    /// Checked intersection in O(n+m), merging touching output components.
     pub fn try_intersect_many(a: &[Self], b: &[Self]) -> Result<Vec<Self>, PeriodListError> {
         Self::validate(a)?;
         Self::validate(b)?;
-        Ok(Self::intersect_many(a, b))
-    }
-
-    /// Union of two sorted period lists.
-    ///
-    /// Overlapping and adjacent intervals are merged. The result is sorted and
-    /// non-overlapping.
-    pub fn union_many(a: &[Self], b: &[Self]) -> Vec<Self> {
-        let mut combined: Vec<Self> = a.iter().chain(b.iter()).copied().collect();
-        combined.sort_unstable_by(|x, y| {
-            x.start
-                .partial_cmp(&y.start)
-                .unwrap_or(core::cmp::Ordering::Equal)
-        });
-        Self::normalize(&combined)
-    }
-
-    /// Sort and merge overlapping or adjacent intervals.
-    ///
-    /// This is useful for normalizing hand-built or concatenated period lists
-    /// before later set operations.
-    pub fn normalize(periods: &[Self]) -> Vec<Self> {
-        let mut sorted: Vec<_> = periods.iter().copied().filter(|p| !p.is_empty()).collect();
-        if sorted.is_empty() {
-            return sorted;
-        }
-        sorted.sort_unstable_by(|a, b| {
-            a.start
-                .partial_cmp(&b.start)
-                .unwrap_or(core::cmp::Ordering::Equal)
-        });
-        let mut merged = Vec::with_capacity(sorted.len());
-        merged.push(sorted[0]);
-        for period in sorted.into_iter().skip(1) {
-            if let Some(last) = merged.last_mut() {
-                if period.start <= last.end {
-                    if period.end > last.end {
-                        last.end = period.end;
-                    }
-                } else {
-                    merged.push(period);
-                }
+        let mut out = Vec::new();
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() && j < b.len() {
+            let (x, y) = (a[i], b[j]);
+            if x.is_empty() {
+                i += 1;
+                continue;
+            }
+            if y.is_empty() {
+                j += 1;
+                continue;
+            }
+            if !x.comparable(&y) {
+                return Err(PeriodListError::InvalidInterval { index: j });
+            }
+            if let Some(piece) = x.intersection(&y) {
+                Self::append(&mut out, piece)
+            }
+            if x.end <= y.end {
+                i += 1
+            } else {
+                j += 1
             }
         }
-        merged
+        Ok(out)
+    }
+
+    /// Subtract sorted disjoint B from sorted disjoint A in O(n+m).
+    /// A cut spanning multiple components is retained for the next component.
+    pub fn try_difference_many(a: &[Self], b: &[Self]) -> Result<Vec<Self>, PeriodListError> {
+        Self::validate(a)?;
+        Self::validate(b)?;
+        let mut out = Vec::new();
+        let mut j = 0;
+        for outer in a.iter().filter(|x| !x.is_empty()) {
+            let mut cursor = outer.start;
+            while let Some(cut) = b.get(j) {
+                if cut.is_empty() {
+                    j += 1;
+                    continue;
+                }
+                if !outer.comparable(cut) {
+                    return Err(PeriodListError::InvalidInterval { index: j });
+                }
+                if cut.start >= outer.end {
+                    break;
+                }
+                if cut.start > cursor {
+                    Self::append(&mut out, Self::new(cursor, cut.start))
+                }
+                if cut.end >= outer.end {
+                    cursor = outer.end;
+                    break;
+                }
+                cursor = partial_max(cursor, cut.end);
+                j += 1;
+            }
+            if cursor < outer.end {
+                Self::append(&mut out, Self::new(cursor, outer.end))
+            }
+        }
+        Ok(out)
+    }
+
+    fn append(out: &mut Vec<Self>, piece: Self) {
+        if let Some(last) = out.last_mut() {
+            if piece.start <= last.end {
+                last.end = partial_max(last.end, piece.end);
+                return;
+            }
+        }
+        out.push(piece)
+    }
+
+    /// Canonical union of arbitrary lists, O((n+m) log(n+m)).
+    pub fn union_many(a: &[Self], b: &[Self]) -> Vec<Self> {
+        Self::normalize(&[a, b].concat())
+    }
+
+    /// Sort and merge touching or overlapping components. Panics on
+    /// incomparable endpoints. Use [Self::try_normalize] for external data.
+    pub fn normalize(periods: &[Self]) -> Vec<Self> {
+        Self::try_normalize(periods).expect("expected comparable endpoints")
+    }
+
+    /// Canonicalize an unordered list in O(n log n).
+    pub fn try_normalize(periods: &[Self]) -> Result<Vec<Self>, PeriodListError> {
+        let mut sorted: Vec<_> = periods
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, p)| !p.is_empty())
+            .collect();
+        let mut invalid = None;
+        sorted.sort_unstable_by(|(i, a), (_, b)| {
+            a.start.partial_cmp(&b.start).unwrap_or_else(|| {
+                invalid = Some(*i);
+                core::cmp::Ordering::Equal
+            })
+        });
+        if let Some(index) = invalid {
+            return Err(PeriodListError::InvalidInterval { index });
+        }
+        let mut out: Vec<Self> = Vec::new();
+        for (index, p) in sorted {
+            if out.last().is_some_and(|last| !last.comparable(&p)) {
+                return Err(PeriodListError::InvalidInterval { index });
+            }
+            Self::append(&mut out, p);
+        }
+        Ok(out)
     }
 
     pub fn length<U>(&self) -> crate::qtty::Quantity<U>

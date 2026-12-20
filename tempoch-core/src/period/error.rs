@@ -24,7 +24,7 @@ impl std::error::Error for InvalidIntervalError {}
 /// Invariants on a period list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeriodListError {
-    /// Interval at `index` has `start > end`.
+    /// Interval at `index` has reversed or incomparable bounds.
     InvalidInterval { index: usize },
     /// Interval at `index` is not sorted by start time.
     Unsorted { index: usize },
@@ -36,7 +36,10 @@ impl fmt::Display for PeriodListError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidInterval { index } => {
-                write!(f, "interval at index {index} has start > end")
+                write!(
+                    f,
+                    "interval at index {index} has reversed or incomparable bounds"
+                )
             }
             Self::Unsorted { index } => {
                 write!(f, "interval at index {index} is not sorted by start time")
