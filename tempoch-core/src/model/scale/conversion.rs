@@ -566,8 +566,9 @@ mod tests {
     use crate::data::runtime_data::with_test_time_data;
     use crate::earth::delta_t::interpolate_modern_delta_t_points;
     use crate::foundation::constats::TT_MINUS_TAI;
-    use crate::qtty::{Arcsecond, Day, Millisecond, Second};
+    use crate::qtty::{Day, Second};
     use crate::time_data::{MODERN_DELTA_T_POINTS, UTC_TAI_SEGMENTS};
+    use archive_qtty::{Arcsecond, Millisecond, Second as ArchiveSecond};
     use chrono::{Duration, NaiveDate};
 
     const TDB_TT_GOLDEN_SAMPLES: &[(f64, f64)] = &[
@@ -613,7 +614,7 @@ mod tests {
             vec![UtcTaiSegment {
                 start_mjd: 41317,
                 end_mjd: None,
-                base: Second::new(37.0),
+                base: ArchiveSecond::new(37.0),
                 reference_mjd: 41317.0,
                 slope_seconds_per_day: 0.0,
             }],
@@ -644,7 +645,7 @@ mod tests {
             nutation_observed: true,
             pm_xp: Some(Arcsecond::new(0.1)),
             pm_yp: Some(Arcsecond::new(0.1)),
-            ut1_minus_utc: Second::new(ut1),
+            ut1_minus_utc: ArchiveSecond::new(ut1),
             lod: Some(Millisecond::new(1.0)),
             dx: None,
             dy: None,
@@ -664,7 +665,7 @@ mod tests {
                 nutation_observed: false,
                 pm_xp: Some(Arcsecond::new(0.1)),
                 pm_yp: Some(Arcsecond::new(0.1)),
-                ut1_minus_utc: Second::new(ut1),
+                ut1_minus_utc: ArchiveSecond::new(ut1),
                 lod: None,
                 dx: None,
                 dy: None,

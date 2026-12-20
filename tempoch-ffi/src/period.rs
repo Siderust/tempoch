@@ -5,7 +5,6 @@
 
 use crate::catch_panic;
 use crate::error::TempochStatus;
-use qtty::Day;
 use qtty_ffi::{QttyQuantity, UnitId};
 use tempoch::{Interval, ModifiedJulianDate, PeriodListError, Time, TT};
 
@@ -26,8 +25,8 @@ impl TempochPeriodMjd {
     pub fn from_period(p: &MjdPeriod) -> Self {
         use tempoch::MJD;
         Self {
-            start_mjd: p.start().to::<MJD>().raw() / Day::new(1.0),
-            end_mjd: p.end().to::<MJD>().raw() / Day::new(1.0),
+            start_mjd: p.start().to::<MJD>().raw().value(),
+            end_mjd: p.end().to::<MJD>().raw().value(),
         }
     }
 

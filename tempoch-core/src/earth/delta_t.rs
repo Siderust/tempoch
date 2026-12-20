@@ -94,7 +94,7 @@ fn delta_t_medieval(jd_ut: Day) -> Second {
 
 #[inline]
 fn delta_t_table(jd_ut: Day) -> Second {
-    let mut i = ((jd_ut - JD_TABLE_START_1620) / BIENNIAL_STEP_D) as usize;
+    let mut i = ((jd_ut - JD_TABLE_START_1620) / BIENNIAL_STEP_D).value() as usize;
     if i > TERMS - 3 {
         i = TERMS - 3;
     }
@@ -114,7 +114,7 @@ fn delta_t_table(jd_ut: Day) -> Second {
     let b = DELTA_T[i + 2] - DELTA_T[i + 1];
     let c = b - a; // second difference (sign intentional: b−a, not a−b)
     let step_start = JD_TABLE_START_1620 + BIENNIAL_STEP_D * i as f64;
-    let n = (jd_ut - step_start) / BIENNIAL_STEP_D;
+    let n = ((jd_ut - step_start) / BIENNIAL_STEP_D).value();
     Second::new(DELTA_T[i] + n * a + n * (n - 1.0) * c / 2.0)
 }
 
@@ -199,8 +199,8 @@ fn compute_tail_fit_coefficients() -> (Second, f64, f64, Day) {
     let (mut s0, mut s1, mut s2, mut s3, mut s4) = (0.0_f64, 0.0, 0.0, 0.0, 0.0);
     let (mut t0, mut t1, mut t2) = (0.0_f64, 0.0, 0.0);
     for &(sample_mjd, delta_t) in tail {
-        // x: number of days from origin (Day / Day = f64).
-        let x = (Day::new(sample_mjd) - origin) / Day::new(1.0);
+        // x: number of days from origin.
+        let x = (Day::new(sample_mjd) - origin).value();
         let x2 = x * x;
         s0 += 1.0;
         s1 += x;
@@ -250,8 +250,8 @@ fn quadratic_tail_fit_delta_t_seconds(mjd: Day) -> Second {
     let &(a, b, c, origin) = TAIL_FIT.get_or_init(compute_tail_fit_coefficients);
     #[cfg(not(feature = "std"))]
     let (a, b, c, origin) = compute_tail_fit_coefficients();
-    // x: number of days from origin (Day / Day = f64).
-    let x = (mjd - origin) / Day::new(1.0);
+    // x: number of days from origin.
+    let x = (mjd - origin).value();
     a + Second::new(b * x + c * x * x)
 }
 

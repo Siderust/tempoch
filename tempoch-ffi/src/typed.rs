@@ -7,7 +7,7 @@ use crate::context::TempochContext;
 use crate::error::TempochStatus;
 use crate::time::TempochUtc;
 use crate::{catch_panic, QttyQuantity, UnitId};
-use qtty::{Day, Second};
+use tempoch::qtty::{self, Day, Second};
 use tempoch::{
     ConversionError, FormatForScale, GpsTime, J2000Seconds, Time, TimeContext, Unix, UnixTime, BDT,
     ET, GPST, GST, JD, MJD, QZSST, TAI, TCB, TCG, TDB, TT, UT1, UTC,

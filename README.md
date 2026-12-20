@@ -32,6 +32,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+### Rust quantity compatibility
+
+Import units and quantities from `tempoch::qtty` to match this crate's public
+types. With [affn 0.13](https://docs.rs/affn/0.13.0/affn/), direct users of
+`qtty` must use 0.10 when exchanging quantities with `tempoch`. Values from
+`qtty` 0.8 have distinct Rust types. Dividing two quantities of the same unit
+now returns a dimensionless ratio. Call `.value()` on that ratio when an
+external interface requires a scalar.
+
 ## What you can do
 
 | Task | API |

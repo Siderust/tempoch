@@ -8,7 +8,7 @@ use crate::earth::eop::EopValues;
 use crate::foundation::error::ConversionError;
 #[cfg(not(feature = "std"))]
 use crate::qtty::Real;
-use crate::qtty::{Day, Second};
+use crate::qtty::{Arcsecond, Day, MilliArcsecond, Millisecond, Second};
 
 pub(crate) fn time_data_delta_t(
     data: &TimeDataBundle,
@@ -31,15 +31,17 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
     let frac = mjd_f - lo_i as f64;
     // At an integer MJD floor selects the sample itself. No neighbour
     // contributes, even at a quality transition or immediately before a gap.
+    // Archive 0.2 uses qtty 0.8. Copy each scalar in its original unit
+    // into the quantity type re-exported by affn.
     if frac == 0.0 {
         return Some(EopValues {
             mjd_utc,
-            pm_xp: lo.pm_xp,
-            pm_yp: lo.pm_yp,
-            ut1_minus_utc: lo.ut1_minus_utc,
-            lod: lo.lod,
-            dx: lo.dx,
-            dy: lo.dy,
+            pm_xp: lo.pm_xp.map(|v| Arcsecond::new(v.value())),
+            pm_yp: lo.pm_yp.map(|v| Arcsecond::new(v.value())),
+            ut1_minus_utc: Second::new(lo.ut1_minus_utc.value()),
+            lod: lo.lod.map(|v| Millisecond::new(v.value())),
+            dx: lo.dx.map(|v| MilliArcsecond::new(v.value())),
+            dy: lo.dy.map(|v| MilliArcsecond::new(v.value())),
             ut1_observed: lo.ut1_observed,
         });
     }
@@ -61,8 +63,8 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
         let query_offset = time_data_tai_minus_utc_mjd_extrapolated(data, mjd_utc);
         match (lo_offset, hi_offset, query_offset) {
             (Some(lo_tmu), Some(hi_tmu), Some(query_tmu)) => crate::portable::interpolate_dut1(
-                (lo.ut1_minus_utc, lo_tmu),
-                (hi.ut1_minus_utc, hi_tmu),
+                (Second::new(lo.ut1_minus_utc.value()), lo_tmu),
+                (Second::new(hi.ut1_minus_utc.value()), hi_tmu),
                 query_tmu,
                 frac,
             ),
@@ -73,15 +75,13 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
     Some(EopValues {
         mjd_utc,
         pm_xp: lerp_opt(lo.pm_xp.map(|v| v.value()), hi.pm_xp.map(|v| v.value()))
-            .map(crate::qtty::f64::Arcsecond::new),
+            .map(Arcsecond::new),
         pm_yp: lerp_opt(lo.pm_yp.map(|v| v.value()), hi.pm_yp.map(|v| v.value()))
-            .map(crate::qtty::f64::Arcsecond::new),
+            .map(Arcsecond::new),
         ut1_minus_utc,
-        lod: lod_milliseconds.map(crate::qtty::f64::Millisecond::new),
-        dx: lerp_opt(lo.dx.map(|v| v.value()), hi.dx.map(|v| v.value()))
-            .map(crate::qtty::f64::MilliArcsecond::new),
-        dy: lerp_opt(lo.dy.map(|v| v.value()), hi.dy.map(|v| v.value()))
-            .map(crate::qtty::f64::MilliArcsecond::new),
+        lod: lod_milliseconds.map(Millisecond::new),
+        dx: lerp_opt(lo.dx.map(|v| v.value()), hi.dx.map(|v| v.value())).map(MilliArcsecond::new),
+        dy: lerp_opt(lo.dy.map(|v| v.value()), hi.dy.map(|v| v.value())).map(MilliArcsecond::new),
         ut1_observed: lo.ut1_observed && hi.ut1_observed,
     })
 }

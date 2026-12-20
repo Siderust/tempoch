@@ -22,11 +22,13 @@ path = "src/lib.rs"
 
 [dependencies]
 # `astro` forwards `qtty/astro` (incl. `julian-time`); quantities come via `affn::qtty`.
-affn = { version = "0.12", default-features = false, features = ["astro"] }
+affn = { version = "0.13", default-features = false, features = ["astro"] }
 chrono = { optional = true, version = "0.4", default-features = false }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
 siderust-archive = { optional = true, version = "0.2.0", default-features = false, features = ["time"] }
 
 [dev-dependencies]
+# Archive 0.2 fixtures require its own quantity types.
+archive-qtty = { package = "qtty", version = "0.8", default-features = false }
 serde_json = "1"
 proptest = "1"

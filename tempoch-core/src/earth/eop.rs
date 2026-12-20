@@ -90,7 +90,8 @@ mod tests {
     use super::*;
     use crate::archive::time::{EopPoint, TimeDataBundle, TimeDataProvenance, UtcTaiSegment};
     use crate::data::runtime_data::with_test_time_data;
-    use crate::qtty::{Arcsecond, Day, MilliArcsecond, Millisecond, Second};
+    use crate::qtty::Day;
+    use archive_qtty::{Arcsecond, MilliArcsecond, Millisecond, Second};
 
     fn make_test_eop_bundle(points: Vec<EopPoint>) -> TimeDataBundle {
         TimeDataBundle::new(
@@ -245,11 +246,11 @@ mod tests {
                 let got = builtin_eop_at(mjd).expect("EOP sample epoch must be valid");
                 assert!(builtin_eop_covers(mjd));
                 assert_eq!(got.mjd_utc, mjd);
-                assert_eq!(got.pm_xp, point.pm_xp);
-                assert_eq!(got.pm_yp, point.pm_yp);
-                assert_eq!(got.lod, point.lod);
-                assert_eq!(got.dx, point.dx);
-                assert_eq!(got.dy, point.dy);
+                assert_eq!(got.pm_xp.map(|q| q.value()), point.pm_xp.map(|q| q.value()));
+                assert_eq!(got.pm_yp.map(|q| q.value()), point.pm_yp.map(|q| q.value()));
+                assert_eq!(got.lod.map(|q| q.value()), point.lod.map(|q| q.value()));
+                assert_eq!(got.dx.map(|q| q.value()), point.dx.map(|q| q.value()));
+                assert_eq!(got.dy.map(|q| q.value()), point.dy.map(|q| q.value()));
                 assert_eq!(got.ut1_observed, point.ut1_observed);
                 assert!((got.ut1_minus_utc.value() - point.ut1_minus_utc.value()).abs() < 1e-12);
             }
