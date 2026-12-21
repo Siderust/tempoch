@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 
 use tempoch_core::{
-    portable::{Coordinate, Dut1Policy::*, Error, Midnight, OfflineData, Policy::*},
+    portable::{Coordinate, Error, Midnight, OfflineData, Policy::*},
     qtty::{Day, Second},
     TAI,
 };
@@ -79,12 +79,10 @@ fn reject_ambiguous_data() {
         row(57754., 36., -0.91, true),
         row(40000., 10., 0., true),
     ] {
-        for policy in [Legacy, ContinuousUtc] {
-            assert_eq!(
-                OfflineData::new_with_dut1_policy("x", &[a, b], policy).unwrap_err(),
-                Error::InvalidTable
-            );
-        }
+        assert_eq!(
+            OfflineData::new("x", &[a, b]).unwrap_err(),
+            Error::InvalidTable
+        );
     }
 }
 
@@ -139,11 +137,7 @@ fn continuous_utc_accepts_dut1_crossing_the_legacy_bound() {
         row(61546., 37., 0.8999, true),
         row(61547., 37., 0.9001, true),
     ];
-    assert_eq!(
-        OfflineData::new("synthetic-v1", &rows).unwrap_err(),
-        Error::InvalidTable
-    );
-    let data = OfflineData::new_with_dut1_policy("synthetic-v1", &rows, ContinuousUtc).unwrap();
+    let data = OfflineData::new("synthetic-v1", &rows).unwrap();
     let noon = data
         .at_utc(rows[0].mjd_utc, Second::new(43200.), ObservedOnly)
         .unwrap();
@@ -163,10 +157,10 @@ fn continuous_utc_applies_the_new_limit_from_the_effective_midnight() {
     for sign in [-1., 1.] {
         for (day, limit) in [(61544., 0.9), (61545., 3600.)] {
             let at_limit = [row(day, 37., sign * limit, true)];
-            OfflineData::new_with_dut1_policy("fixture", &at_limit, ContinuousUtc).unwrap();
+            OfflineData::new("fixture", &at_limit).unwrap();
             let beyond = [row(day, 37., sign * (limit + 0.0001), true)];
             assert_eq!(
-                OfflineData::new_with_dut1_policy("fixture", &beyond, ContinuousUtc).unwrap_err(),
+                OfflineData::new("fixture", &beyond).unwrap_err(),
                 Error::InvalidTable
             );
         }
@@ -176,7 +170,7 @@ fn continuous_utc_applies_the_new_limit_from_the_effective_midnight() {
 #[test]
 fn continuous_utc_transition_is_a_regular_midnight() {
     let rows = [row(61544., 37., 0.1, true), row(61545., 37., 0.1, true)];
-    let data = OfflineData::new_with_dut1_policy("fixture", &rows, ContinuousUtc).unwrap();
+    let data = OfflineData::new("fixture", &rows).unwrap();
     let at = |day, second| data.at_utc(Day::new(day), Second::new(second), ObservedOnly);
 
     assert_eq!(at(61544., 86400.).unwrap_err(), Error::InvalidUtc);
