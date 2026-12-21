@@ -25,7 +25,7 @@ path = "src/lib.rs"
 affn = { version = "0.13", default-features = false, features = ["astro"] }
 chrono = { optional = true, version = "0.4", default-features = false }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
-siderust-archive = { optional = true, version = "0.3.0", default-features = false, features = ["time"] }
+siderust-archive = { optional = true, version = "0.3.1", default-features = false, features = ["time"] }
 
 [dev-dependencies]
 serde_json = "1"

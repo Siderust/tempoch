@@ -15,7 +15,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0834d0f1486e0dc118fe0703b772f472d6ab57d99749c6b7dbbca39f1497a21"
 dependencies = [
  "affn-derive",
- "qtty 0.10.1",
+ "qtty",
  "serde",
 ]
 
@@ -707,33 +707,12 @@ dependencies = [
 
 [[package]]
 name = "qtty"
-version = "0.8.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45ac4a1b8993bc884d565f799a3891fcb18f70cf15859ce668861cc387b8aaf1"
-dependencies = [
- "qtty-core 0.8.7",
- "qtty-derive 0.8.7",
-]
-
-[[package]]
-name = "qtty"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a0de86cc1d5d045aee8c8c820fdb89a749a391450db22acf8c0a504e466d06b"
 dependencies = [
- "qtty-core 0.10.1",
- "qtty-derive 0.10.1",
-]
-
-[[package]]
-name = "qtty-core"
-version = "0.8.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce625943da1aaba4556262cf7ea9f16d2d37d7d1eab033d70ff2a7a552cdf3e0"
-dependencies = [
- "libm",
- "qtty-derive 0.8.7",
- "typenum",
+ "qtty-core",
+ "qtty-derive",
 ]
 
 [[package]]
@@ -744,20 +723,9 @@ checksum = "9a9605d111ca8f6a0102bb7da4e099eb3d90403b27eba83888cecbf6fbfaa3a0"
 dependencies = [
  "libm",
  "num-rational",
- "qtty-derive 0.10.1",
+ "qtty-derive",
  "serde",
  "typenum",
-]
-
-[[package]]
-name = "qtty-derive"
-version = "0.8.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce90a122c81ecfb8744c59f5e84cdb22439bd0149a073baa3c9ac691426ca941"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -773,12 +741,12 @@ dependencies = [
 
 [[package]]
 name = "qtty-ffi"
-version = "0.8.2"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cbf0351dc2f0812d77c790d61b2bdbc64b17d6a88096f1c73955cfaf32b709b"
+checksum = "42e9335373f7e5e80f355588b568b48805907bda30df16a9a55bb5c1b5cccce0"
 dependencies = [
  "cbindgen",
- "qtty 0.8.7",
+ "qtty",
  "quote",
  "serde",
  "syn 2.0.119",
@@ -1020,13 +988,13 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "siderust-archive"
-version = "0.3.0"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3810bbaf94434db418fa2a38ddd6be529994063b41330610065a5ed26060198"
+checksum = "05c91e73999e4086a0f43c1afc9b07c5d12c4f37db966c7825a917bdf190f697"
 dependencies = [
  "anyhow",
  "chrono",
- "qtty 0.10.1",
+ "qtty",
  "regex",
  "serde",
  "sha2",
