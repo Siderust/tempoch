@@ -17,4 +17,4 @@ regenerate = []
 path = "src/lib.rs"
 
 [dev-dependencies]
-tempoch = { path = "../tempoch", version = "0.12.0" }
+tempoch = { path = "../tempoch", version = "0.12.1" }
