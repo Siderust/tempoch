@@ -87,6 +87,18 @@ pub enum Policy {
     AllowPredicted,
 }
 
+/// Absolute DUT1 (UT1 − UTC) limits for the supplied midnight rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dut1Policy {
+    /// Require |DUT1| ≤ 0.9 SI seconds for every row.
+    Legacy,
+    /// Apply the [CGPM Resolution 5 (2026)] limit of 3600 SI seconds from
+    /// 2027-05-20 (MJD 61545) inclusive. Earlier rows retain the 0.9 s limit.
+    ///
+    /// [CGPM Resolution 5 (2026)]: https://www.bipm.org/en/cgpm-2026/resolution-5
+    ContinuousUtc,
+}
+
 /// The final row covers its exact midnight only.
 #[derive(Clone, Copy, Debug)]
 pub struct OfflineData<'a> {
@@ -123,18 +135,46 @@ fn day_number(day: Day) -> Result<i32, Error> {
 }
 
 impl<'a> OfflineData<'a> {
-    /// Validate consecutive rows and nominal modern UTC bounds. The supplier
-    /// remains responsible for the dates of actual leaps and data provenance.
+    /// Validate consecutive rows with the [legacy DUT1 limit](Dut1Policy::Legacy).
+    ///
+    /// Returns [`Error::InvalidTable`] for out-of-limit DUT1 or malformed rows.
+    /// Use [`Self::new_with_dut1_policy`] to opt into the continuous UTC limit.
     pub fn new(revision: &'a str, rows: &'a [Midnight]) -> Result<Self, Error> {
+        Self::new_with_dut1_policy(revision, rows, Dut1Policy::Legacy)
+    }
+
+    /// Validate consecutive rows with the selected DUT1 limit.
+    ///
+    /// The policy applies only to the absolute DUT1 at each supplied midnight.
+    /// Day lengths and leap labels are derived from the supplied TAI − UTC
+    /// offsets. The transition date alone neither inserts a leap second nor
+    /// changes TAI − UTC. The supplier remains responsible for actual leap
+    /// dates and data provenance.
+    ///
+    /// Returns [`Error::InvalidTable`] for an empty table, a blank revision,
+    /// invalid or nonconsecutive midnights, or out-of-limit DUT1. TAI − UTC must
+    /// be integral and in [10, 255] SI seconds, with a daily step of zero or
+    /// +1 s. The daily change in UT1 − TAI must have magnitude below 0.5 s.
+    /// Violations of these offset and step constraints also return
+    /// [`Error::InvalidTable`].
+    pub fn new_with_dut1_policy(
+        revision: &'a str,
+        rows: &'a [Midnight],
+        dut1_policy: Dut1Policy,
+    ) -> Result<Self, Error> {
         if revision.trim().is_empty() || rows.is_empty() {
             return Err(Error::InvalidTable);
         }
         for (index, row) in rows.iter().enumerate() {
-            day_number(row.mjd_utc).map_err(|_| Error::InvalidTable)?;
+            let day = day_number(row.mjd_utc).map_err(|_| Error::InvalidTable)?;
+            let dut1_limit = match dut1_policy {
+                Dut1Policy::ContinuousUtc if day >= 61545 => 3600.0, // 2027-05-20
+                _ => 0.9,
+            };
             let offset = row.tai_minus_utc.value();
             if !(10.0..=255.0).contains(&offset)
                 || offset != f64::from(offset as u8)
-                || !(-0.9..=0.9).contains(&row.ut1_minus_utc.value())
+                || !(-dut1_limit..=dut1_limit).contains(&row.ut1_minus_utc.value())
             {
                 return Err(Error::InvalidTable);
             }

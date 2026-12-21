@@ -29,11 +29,22 @@ Retain the revision string with results and enforce data freshness in the caller
 The [executable example](../tempoch/examples/08_offline.rs) uses synthetic DUT1
 around the December 2016 leap. Pass consecutive UTC midnight MJDs starting at
 or after 41317 (1972-01-01) and seconds since midnight separately. Integer
-MJD must fit i32. Rows give integral TAI−UTC in [10, 255] seconds, DUT1 in
-[−0.9, 0.9] seconds and observation status. Only zero or positive one-second
-steps are supported. Adjacent UT1−TAI changes of 0.5 s or more are rejected to
-catch discontinuities. These are structural checks. They cannot authenticate a
-leap announcement, date, prediction or absolute offset.
+MJD must fit i32. Rows give integral TAI−UTC in [10, 255] seconds, DUT1
+(UT1−UTC) in SI seconds and observation status. `OfflineData::new` requires
+|DUT1| ≤ 0.9 s at every supplied midnight. To accept continuous UTC data, use
+`OfflineData::new_with_dut1_policy(revision, rows, Dut1Policy::ContinuousUtc)`.
+This allows |DUT1| ≤ 3600 s from 2027-05-20 (MJD 61545) inclusive and retains
+the 0.9 s limit for earlier rows, following [CGPM Resolution 5 (2026)].
+Out-of-limit rows return `Error::InvalidTable`.
+
+The supplied TAI−UTC offsets determine day lengths and leap labels. The
+effective date of the DUT1 policy introduces neither a leap label nor a
+TAI−UTC step. Only zero or positive one-second offset steps are supported.
+Adjacent UT1−TAI changes of 0.5 s or more are rejected to catch
+discontinuities. These structural checks leave authentication of leap
+announcements, dates, predictions and absolute offsets to the supplier.
+
+[CGPM Resolution 5 (2026)]: https://www.bipm.org/en/cgpm-2026/resolution-5
 
 Validation scans the slice once. Lookup uses a direct day index and constant
 working storage. Exact midnights use one row, including the last. Interior

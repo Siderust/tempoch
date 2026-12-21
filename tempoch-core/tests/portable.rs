@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vallés Puig, Ramon
 
 use tempoch_core::{
-    portable::{Coordinate, Error, Midnight, OfflineData, Policy::*},
+    portable::{Coordinate, Dut1Policy::*, Error, Midnight, OfflineData, Policy::*},
     qtty::{Day, Second},
     TAI,
 };
@@ -79,10 +79,12 @@ fn reject_ambiguous_data() {
         row(57754., 36., -0.91, true),
         row(40000., 10., 0., true),
     ] {
-        assert_eq!(
-            OfflineData::new("x", &[a, b]).unwrap_err(),
-            Error::InvalidTable
-        );
+        for policy in [Legacy, ContinuousUtc] {
+            assert_eq!(
+                OfflineData::new_with_dut1_policy("x", &[a, b], policy).unwrap_err(),
+                Error::InvalidTable
+            );
+        }
     }
 }
 
@@ -128,4 +130,63 @@ fn utc_against_host_leap_history() {
             utc.to::<TAI>().raw_seconds_pair()
         );
     }
+}
+
+#[test]
+fn continuous_utc_accepts_dut1_crossing_the_legacy_bound() {
+    // MJD 61546 and 61547 are 2027-05-21 and 2027-05-22.
+    let rows = [
+        row(61546., 37., 0.8999, true),
+        row(61547., 37., 0.9001, true),
+    ];
+    assert_eq!(
+        OfflineData::new("synthetic-v1", &rows).unwrap_err(),
+        Error::InvalidTable
+    );
+    let data = OfflineData::new_with_dut1_policy("synthetic-v1", &rows, ContinuousUtc).unwrap();
+    let noon = data
+        .at_utc(rows[0].mjd_utc, Second::new(43200.), ObservedOnly)
+        .unwrap();
+    let (a, b) = noon.ut1.raw_seconds_pair();
+    let (c, d) = noon.tai.raw_seconds_pair();
+    assert!(((a - c).value() + (b - d).value() - (0.9 - 37.)).abs() < 1e-12);
+    assert_eq!(
+        data.at_utc(rows[1].mjd_utc, Second::new(1.), ObservedOnly)
+            .unwrap_err(),
+        Error::OutsideCoverage
+    );
+}
+
+#[test]
+fn continuous_utc_applies_the_new_limit_from_the_effective_midnight() {
+    // MJD 61545 is 2027-05-20. Check both ends of each inclusive limit.
+    for sign in [-1., 1.] {
+        for (day, limit) in [(61544., 0.9), (61545., 3600.)] {
+            let at_limit = [row(day, 37., sign * limit, true)];
+            OfflineData::new_with_dut1_policy("fixture", &at_limit, ContinuousUtc).unwrap();
+            let beyond = [row(day, 37., sign * (limit + 0.0001), true)];
+            assert_eq!(
+                OfflineData::new_with_dut1_policy("fixture", &beyond, ContinuousUtc).unwrap_err(),
+                Error::InvalidTable
+            );
+        }
+    }
+}
+
+#[test]
+fn continuous_utc_transition_is_a_regular_midnight() {
+    let rows = [row(61544., 37., 0.1, true), row(61545., 37., 0.1, true)];
+    let data = OfflineData::new_with_dut1_policy("fixture", &rows, ContinuousUtc).unwrap();
+    let at = |day, second| data.at_utc(Day::new(day), Second::new(second), ObservedOnly);
+
+    assert_eq!(at(61544., 86400.).unwrap_err(), Error::InvalidUtc);
+    let last = at(61544., 86399.75).unwrap();
+    let midnight = at(61545., 0.).unwrap();
+    assert_eq!(
+        last.tai
+            .shifted_by(Second::new(0.25))
+            .unwrap()
+            .raw_seconds_pair(),
+        midnight.tai.raw_seconds_pair()
+    );
 }
