@@ -3,6 +3,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-21
+### BREAKING CHANGE
+- Rust quantity inputs and outputs now use qtty 0.10 through affn 0.13. Import tempoch::qtty or align direct qtty dependencies.
+- Construction now rejects nonfinite inputs, counts exceeding usize, coordinate magnitudes above 2^55 seconds and projected spans above 2^53 seconds.
+- format_rfc3339 returns Result, format_rfc3339_with is removed, invalid precision and nonfinite serialization are rejected and tagged decoding rejects unknown fields.
+- Sorted complement and intersection now reject malformed lists instead of producing unchecked output. Touching results coalesce.
+- GnssWeek requires a scale parameter and has private components. The C structure gains a scale tag and both functions change names. The corrected GST epoch moves 13 seconds earlier.
+- Generic retagging and format-preserving scale conversions require the destination format witness. Unsupported combinations fail to compile.
+- Interval endpoints are private. Interval::new panics on invalid bounds. Malformed C durations return NaN.
+- Epoch rounding returns Result and DurationError gains InvalidQuantum. Fractional nanoseconds now round to nearest with ties away from zero.
+
+### Feat
+- **core**: support allocation-free time conversion and offline UT1 data (#54)
+- **core**: support allocation-free time conversion and offline UT1 data
+- **period**: complete half-open set operations and validate sorted scans (#49)
+- **period**: complete half-open set operations and validate sorted scans
+
+### Fix
+- **core**: preserve typed ratios in UTC drift and Delta T interpolation
+- **series**: bound sample counts and preserve split endpoint precision (#50)
+- **series**: enforce unrounded split coordinate and span limits
+- **series**: bound sample counts and preserve split endpoint precision
+- **interop**: check civil interchange and bind UTC scalars to history (#51)
+- **interop**: check civil interchange and bind UTC scalars to history
+- **gnss**: validate constellation-specific weeks and correct the Galileo epoch (#48)
+- **ffi**: ship the tagged GNSS week header and check C declarations
+- **gnss**: validate constellation-specific weeks and correct the Galileo epoch
+- **format**: enforce scale compatibility when retagging instants (#47)
+- **format**: enforce scale compatibility when retagging instants
+- **period**: enforce ordered half-open interval bounds (#46)
+- **period**: enforce ordered half-open interval bounds
+- **context**: pin UT1 fallback and diagnostics to the captured archive (#44)
+- **data**: derive snapshot horizons and isolate exact EOP samples
+- **context**: expose model quality and classify exact observed samples
+- **context**: pin UT1 fallback and diagnostics to the captured archive
+- **time**: check epoch rounding and preserve nanosecond differences (#45)
+- **time**: check epoch rounding and preserve nanosecond differences
+
 ## [0.11.4] - 2026-12-12
 ### Fix
 - **release**: correct release rehearsal metadata

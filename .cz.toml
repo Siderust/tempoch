@@ -2,7 +2,7 @@
 name = "cz_conventional_commits"
 allowed_prefixes = []
 version_provider = "commitizen"
-version = "0.11.4"
+version = "0.12.0"
 version_files = [
     "tempoch/Cargo.toml:^version = ",
     "tempoch/Cargo.toml:^tempoch-core = ",
