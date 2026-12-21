@@ -192,9 +192,9 @@ fn unix_origin() -> Second {
 
 fn utc_offset_at_seconds(utc: SecondsSplit, segment: UtcTaiSegment) -> Second {
     let reference = day_to_j2000_seconds::<MJD>(Day::new(segment.reference_mjd));
-    let days = utc.difference(SecondsSplit::from_quantity(reference))
+    let elapsed_days = utc.difference(SecondsSplit::from_quantity(reference))
         / Day::one().to::<qtty::unit::Second>();
-    segment.base + Second::new(segment.slope_seconds_per_day) * days.value()
+    segment.base + Second::new(segment.slope_seconds_per_day).scale_by(elapsed_days)
 }
 
 fn tai_at_midnight(mjd: Day, segment: UtcTaiSegment) -> SecondsSplit {
