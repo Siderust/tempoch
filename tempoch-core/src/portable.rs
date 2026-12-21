@@ -123,18 +123,34 @@ fn day_number(day: Day) -> Result<i32, Error> {
 }
 
 impl<'a> OfflineData<'a> {
-    /// Validate consecutive rows and nominal modern UTC bounds. The supplier
-    /// remains responsible for the dates of actual leaps and data provenance.
+    /// Validate consecutive UTC midnight rows supplied by the caller.
+    ///
+    /// The absolute DUT1 (UT1 − UTC) must be at most 0.9 SI seconds before
+    /// 2027-05-20 (MJD 61545) and 3600 SI seconds from that date inclusive,
+    /// following [CGPM Resolution 5 (2026)].
+    ///
+    /// Day lengths and leap labels come from the supplied TAI − UTC offsets.
+    /// The supplier is responsible for actual leap dates and data provenance.
+    ///
+    /// Returns [`Error::InvalidTable`] for an empty table, a blank revision,
+    /// invalid or nonconsecutive midnights, or out-of-limit DUT1. TAI − UTC must
+    /// be integral and in [10, 255] SI seconds, with a daily step of zero or
+    /// +1 s. The daily change in UT1 − TAI must have magnitude below 0.5 s.
+    /// Violations of these offset and step constraints also return
+    /// [`Error::InvalidTable`].
+    ///
+    /// [CGPM Resolution 5 (2026)]: https://www.bipm.org/en/cgpm-2026/resolution-5
     pub fn new(revision: &'a str, rows: &'a [Midnight]) -> Result<Self, Error> {
         if revision.trim().is_empty() || rows.is_empty() {
             return Err(Error::InvalidTable);
         }
         for (index, row) in rows.iter().enumerate() {
-            day_number(row.mjd_utc).map_err(|_| Error::InvalidTable)?;
+            let day = day_number(row.mjd_utc).map_err(|_| Error::InvalidTable)?;
+            let dut1_limit = if day >= 61545 { 3600.0 } else { 0.9 };
             let offset = row.tai_minus_utc.value();
             if !(10.0..=255.0).contains(&offset)
                 || offset != f64::from(offset as u8)
-                || !(-0.9..=0.9).contains(&row.ut1_minus_utc.value())
+                || !(-dut1_limit..=dut1_limit).contains(&row.ut1_minus_utc.value())
             {
                 return Err(Error::InvalidTable);
             }
