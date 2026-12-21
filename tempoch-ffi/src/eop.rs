@@ -9,8 +9,8 @@
 
 use crate::catch_panic;
 use crate::error::TempochStatus;
-use qtty::Day;
 use tempoch::eop;
+use tempoch::qtty::Day;
 
 /// Interpolated IERS Earth Orientation Parameter values at a UTC MJD.
 ///

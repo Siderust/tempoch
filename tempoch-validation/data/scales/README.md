@@ -24,10 +24,10 @@ are sample acceptance budgets, not new accuracy guarantees between points.
 | civil.csv, TEMP-025 | ERFA dtf2d and utctai, built-in leap history, TAI in two parts. Includes the 1972 start and the 2016 leap. | 1 ns for split TAI, exact civil labels at requested millisecond precision. |
 | earth.csv, TEMP-012 | IERS DUT1 +0.3341 s in [SOFA Time Scale cookbook §4.4](https://static1.squarespace.com/static/68caa251ae552a6213e8764b/t/68d3e216e1cf0121bd4273a6/1758716438331/sofa_ts_c.pdf#page=27), 2006-01-15 21:24:37.5 UTC, ERFA utcut1 versus utctai and taitt | 15 ms existing observed monthly interpolation budget. A single observed point cannot establish long-term or forecast accuracy. |
 
-The offline USNO monthly model under test is the Archive 0.2.0 snapshot
-dated 2026-05-18T08:54:40. Its bundled time_data.provenance.toml identifies
+The offline USNO monthly model under test is the Archive 0.3.1 snapshot
+dated 2026-12-21T13:19:42 UTC. Its `src/time/eop/raw/time_data.provenance.toml` identifies
 the observed and predicted inputs by SHA-256, respectively
-`9f88e53593495a09219fe956eeadea0fa9f8e3e02c310b2aa2b70852383cdf6f` and
+`7396fcfdad33856b5242f288887678d75f3803494fa79394bc02f37eb99efc1e` and
 `5d864fddd30b2c64d2a86d3debbb25604eb5de44370c96bccf2abd5463f3db08`.
 The observed cutoff and final prediction tests check policy only. Revisit
 these pins on Archive upgrades. GNSS references remain in [gnss](../gnss/README.md).

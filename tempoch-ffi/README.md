@@ -56,7 +56,7 @@ The tagged FFI source must be free of unresolved soundness markers. Run
 ## Related crates
 
 - `tempoch`: user-facing Rust time types
-- `qtty-ffi`: C ABI for `qtty` quantities (shared numeric carriers)
+- `qtty-ffi` 0.10.1: C ABI for `qtty` quantities (shared numeric carriers)
 - `siderust-ffi`: C ABI for `siderust` astronomy (depends on this crate)
 
 ### GNSS week migration

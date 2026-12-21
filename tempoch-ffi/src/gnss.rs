@@ -11,7 +11,7 @@
 use crate::catch_panic;
 use crate::error::TempochStatus;
 use crate::typed::{status_from_conversion, TempochScaleTag, TempochTime};
-use qtty::Second;
+use tempoch::qtty::{self, Second};
 use tempoch::ConversionError;
 use tempoch::{GnssWeek, Time, BDT, GPST, GST, QZSST};
 

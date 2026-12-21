@@ -29,7 +29,7 @@
 
 use crate::encoding::jd_to_mjd;
 use crate::foundation::error::ConversionError;
-use crate::qtty::{Day, Second};
+use crate::qtty::{dimensionless::Ratios, Day, Second};
 use crate::time_data::MODERN_DELTA_T_POINTS;
 use crate::{MODERN_DELTA_T_END_MJD, MODERN_DELTA_T_START_MJD};
 
@@ -94,7 +94,7 @@ fn delta_t_medieval(jd_ut: Day) -> Second {
 
 #[inline]
 fn delta_t_table(jd_ut: Day) -> Second {
-    let mut i = ((jd_ut - JD_TABLE_START_1620) / BIENNIAL_STEP_D) as usize;
+    let mut i = ((jd_ut - JD_TABLE_START_1620) / BIENNIAL_STEP_D).value() as usize;
     if i > TERMS - 3 {
         i = TERMS - 3;
     }
@@ -110,69 +110,34 @@ fn delta_t_table(jd_ut: Day) -> Second {
     // knot i. Boundary invariants: P(0) = DELTA_T[i], P(1) = DELTA_T[i+1].
     // When i is clamped to TERMS−3, n may exceed 1, giving a smooth quadratic
     // extension through the last two knots.
-    let a = DELTA_T[i + 1] - DELTA_T[i];
-    let b = DELTA_T[i + 2] - DELTA_T[i + 1];
+    let y0 = Second::new(DELTA_T[i]);
+    let y1 = Second::new(DELTA_T[i + 1]);
+    let a = y1 - y0;
+    let b = Second::new(DELTA_T[i + 2]) - y1;
     let c = b - a; // second difference (sign intentional: b−a, not a−b)
     let step_start = JD_TABLE_START_1620 + BIENNIAL_STEP_D * i as f64;
     let n = (jd_ut - step_start) / BIENNIAL_STEP_D;
-    Second::new(DELTA_T[i] + n * a + n * (n - 1.0) * c / 2.0)
-}
-
-#[inline]
-fn modern_delta_t_point(index: usize) -> (Day, Second) {
-    let (mjd, dt) = MODERN_DELTA_T_POINTS[index];
-    (Day::new(mjd), Second::new(dt))
+    y0 + a.scale_by(n) + c.scale_by(n * (n - Ratios::one())) / 2.0
 }
 
 #[inline]
 fn interpolate_modern_delta_t(mjd: Day) -> Option<Second> {
-    if !(MODERN_DELTA_T_START_MJD..=MODERN_DELTA_T_END_MJD).contains(&mjd) {
-        return None;
-    }
-    let mut lo = 0usize;
-    let mut hi = MODERN_DELTA_T_POINTS.len() - 1;
-    while lo + 1 < hi {
-        let mid = lo + (hi - lo) / 2;
-        if modern_delta_t_point(mid).0 <= mjd {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    let (mjd0, dt0) = modern_delta_t_point(lo);
-    let (mjd1, dt1) = modern_delta_t_point(hi);
-    // Linear interpolation: dt0 + (mjd − mjd0) / (mjd1 − mjd0) * (dt1 − dt0)
-    // Days / Days = f64 (ratio), Second * f64 = Second.
-    let frac = (mjd - mjd0) / (mjd1 - mjd0);
-    Some(dt0 + (dt1 - dt0) * frac)
+    interpolate_modern_delta_t_points(&MODERN_DELTA_T_POINTS, mjd)
 }
 
 #[inline]
 pub(crate) fn interpolate_modern_delta_t_points(points: &[(f64, f64)], mjd: Day) -> Option<Second> {
-    if points.is_empty() {
-        return None;
+    let i = points.partition_point(|&(epoch, _)| Day::new(epoch) < mjd);
+    let &(end, dt1) = points.get(i)?;
+    let end = Day::new(end);
+    if end == mjd {
+        return Some(Second::new(dt1));
     }
-    let start = Day::new(points[0].0);
-    let end = Day::new(points[points.len() - 1].0);
-    if !(start..=end).contains(&mjd) {
-        return None;
-    }
-    let mut lo = 0usize;
-    let mut hi = points.len() - 1;
-    while lo + 1 < hi {
-        let mid = lo + (hi - lo) / 2;
-        if Day::new(points[mid].0) <= mjd {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    let (mjd0, dt0) = points[lo];
-    let (mjd1, dt1) = points[hi];
-    let mjd0 = Day::new(mjd0);
-    let mjd1 = Day::new(mjd1);
-    let frac = (mjd - mjd0) / (mjd1 - mjd0);
-    Some(Second::new(dt0) + (Second::new(dt1) - Second::new(dt0)) * frac)
+    let &(start, dt0) = points.get(i.checked_sub(1)?)?;
+    let start = Day::new(start);
+    let dt0 = Second::new(dt0);
+    let fraction = (mjd - start) / (end - start);
+    Some(dt0 + (Second::new(dt1) - dt0).scale_by(fraction))
 }
 
 #[inline]
@@ -187,9 +152,9 @@ fn delta_t_modern_series(jd_ut: Day) -> Second {
 const DELTA_T_EXTRAPOLATION_TAIL_POINTS: usize = 12;
 
 #[cfg(feature = "std")]
-static TAIL_FIT: std::sync::OnceLock<(Second, f64, f64, Day)> = std::sync::OnceLock::new();
+static TAIL_FIT: std::sync::OnceLock<(Second, Second, Second, Day)> = std::sync::OnceLock::new();
 
-fn compute_tail_fit_coefficients() -> (Second, f64, f64, Day) {
+fn compute_tail_fit_coefficients() -> (Second, Second, Second, Day) {
     let tail_len = MODERN_DELTA_T_POINTS
         .len()
         .clamp(3, DELTA_T_EXTRAPOLATION_TAIL_POINTS);
@@ -199,8 +164,9 @@ fn compute_tail_fit_coefficients() -> (Second, f64, f64, Day) {
     let (mut s0, mut s1, mut s2, mut s3, mut s4) = (0.0_f64, 0.0, 0.0, 0.0, 0.0);
     let (mut t0, mut t1, mut t2) = (0.0_f64, 0.0, 0.0);
     for &(sample_mjd, delta_t) in tail {
-        // x: number of days from origin (Day / Day = f64).
-        let x = (Day::new(sample_mjd) - origin) / Day::new(1.0);
+        // The scalar least-squares system uses a dimensionless day count.
+        // All three fitted coefficients therefore have units of seconds.
+        let x = ((Day::new(sample_mjd) - origin) / Day::one()).value();
         let x2 = x * x;
         s0 += 1.0;
         s1 += x;
@@ -239,8 +205,8 @@ fn compute_tail_fit_coefficients() -> (Second, f64, f64, Day) {
     }
     (
         Second::new(system[0][3]),
-        system[1][3],
-        system[2][3],
+        Second::new(system[1][3]),
+        Second::new(system[2][3]),
         origin,
     )
 }
@@ -250,9 +216,8 @@ fn quadratic_tail_fit_delta_t_seconds(mjd: Day) -> Second {
     let &(a, b, c, origin) = TAIL_FIT.get_or_init(compute_tail_fit_coefficients);
     #[cfg(not(feature = "std"))]
     let (a, b, c, origin) = compute_tail_fit_coefficients();
-    // x: number of days from origin (Day / Day = f64).
-    let x = (mjd - origin) / Day::new(1.0);
-    a + Second::new(b * x + c * x * x)
+    let x = (mjd - origin) / Day::one();
+    a + (b.scale_by(x) + c.scale_by(x).scale_by(x))
 }
 
 #[inline]
@@ -547,6 +512,18 @@ mod tests {
         let interpolated = interpolate_modern_delta_t(midpoint).unwrap();
         let expected = 0.5 * (first.1 + second.1);
         assert!((interpolated.value() - expected).abs() < 1e-12);
+
+        let single = [(10.0, 1.0)];
+        assert_eq!(
+            interpolate_modern_delta_t_points(&single, Day::new(10.0)),
+            Some(Second::one())
+        );
+        for epoch in [9.0, 11.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                interpolate_modern_delta_t_points(&single, Day::new(epoch)),
+                None
+            );
+        }
 
         let sample = [(10.0, 1.0), (12.0, 5.0), (14.0, 9.0)];
         assert_eq!(

@@ -8,7 +8,7 @@ use crate::earth::eop::EopValues;
 use crate::foundation::error::ConversionError;
 #[cfg(not(feature = "std"))]
 use crate::qtty::Real;
-use crate::qtty::{Day, Second};
+use crate::qtty::{Day, Quantity, Second, Unit};
 
 pub(crate) fn time_data_delta_t(
     data: &TimeDataBundle,
@@ -45,13 +45,6 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
     }
     let hi_i = lo_i + 1;
     let hi = find_eop_point(points, hi_i)?;
-    let lerp = |a: f64, b: f64| a + frac * (b - a);
-    let lerp_opt = |a: Option<f64>, b: Option<f64>| match (a, b) {
-        (Some(a), Some(b)) => Some(lerp(a, b)),
-        _ => None,
-    };
-    let lod_milliseconds = lerp_opt(lo.lod.map(|v| v.value()), hi.lod.map(|v| v.value()));
-
     let ut1_minus_utc = {
         // Allow extrapolation here: these calls are for internal ΔT bookkeeping
         // (correcting EOP-derived UT1-UTC to the actual UTC-TAI offset), not for
@@ -66,24 +59,29 @@ pub(crate) fn time_data_eop_at(data: &TimeDataBundle, mjd_utc: Day) -> Option<Eo
                 query_tmu,
                 frac,
             ),
-            _ => Second::new(lerp(lo.ut1_minus_utc.value(), hi.ut1_minus_utc.value())),
+            _ => lo.ut1_minus_utc + (hi.ut1_minus_utc - lo.ut1_minus_utc) * frac,
         }
     };
 
     Some(EopValues {
         mjd_utc,
-        pm_xp: lerp_opt(lo.pm_xp.map(|v| v.value()), hi.pm_xp.map(|v| v.value()))
-            .map(crate::qtty::f64::Arcsecond::new),
-        pm_yp: lerp_opt(lo.pm_yp.map(|v| v.value()), hi.pm_yp.map(|v| v.value()))
-            .map(crate::qtty::f64::Arcsecond::new),
+        pm_xp: interpolate(lo.pm_xp, hi.pm_xp, frac),
+        pm_yp: interpolate(lo.pm_yp, hi.pm_yp, frac),
         ut1_minus_utc,
-        lod: lod_milliseconds.map(crate::qtty::f64::Millisecond::new),
-        dx: lerp_opt(lo.dx.map(|v| v.value()), hi.dx.map(|v| v.value()))
-            .map(crate::qtty::f64::MilliArcsecond::new),
-        dy: lerp_opt(lo.dy.map(|v| v.value()), hi.dy.map(|v| v.value()))
-            .map(crate::qtty::f64::MilliArcsecond::new),
+        lod: interpolate(lo.lod, hi.lod, frac),
+        dx: interpolate(lo.dx, hi.dx, frac),
+        dy: interpolate(lo.dy, hi.dy, frac),
         ut1_observed: lo.ut1_observed && hi.ut1_observed,
     })
+}
+
+fn interpolate<U: Unit>(
+    lo: Option<Quantity<U>>,
+    hi: Option<Quantity<U>>,
+    fraction: f64,
+) -> Option<Quantity<U>> {
+    let a = lo?;
+    Some(a + (hi? - a) * fraction)
 }
 
 fn find_eop_point(points: &[EopPoint], mjd: i32) -> Option<EopPoint> {

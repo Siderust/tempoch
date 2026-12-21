@@ -64,11 +64,8 @@ pub(crate) fn time_data_utc_from_tai_seconds(
             let nanos = leap_nanos
                 .round()
                 .clamp(NANOS_PER_SECOND, NANOS_PER_SECOND * 2.0 - Nanosecond::one());
-            DateTime::<Utc>::from_timestamp(
-                (boundary / Second::one()) as i64 - 1,
-                (nanos / Nanosecond::one()) as u32,
-            )
-            .ok_or(ConversionError::OutOfRange)
+            DateTime::<Utc>::from_timestamp(boundary.value() as i64 - 1, nanos.value() as u32)
+                .ok_or(ConversionError::OutOfRange)
         }
     }
 }
@@ -195,9 +192,9 @@ fn unix_origin() -> Second {
 
 fn utc_offset_at_seconds(utc: SecondsSplit, segment: UtcTaiSegment) -> Second {
     let reference = day_to_j2000_seconds::<MJD>(Day::new(segment.reference_mjd));
-    let days = utc.difference(SecondsSplit::from_quantity(reference))
+    let elapsed_days = utc.difference(SecondsSplit::from_quantity(reference))
         / Day::one().to::<qtty::unit::Second>();
-    segment.base + Second::new(segment.slope_seconds_per_day) * days
+    segment.base + Second::new(segment.slope_seconds_per_day).scale_by(elapsed_days)
 }
 
 fn tai_at_midnight(mjd: Day, segment: UtcTaiSegment) -> SecondsSplit {
@@ -289,10 +286,7 @@ fn datetime_from_seconds_since_epoch(seconds: SecondsSplit) -> Option<DateTime<U
         whole += Second::one();
         nanos -= NANOS_PER_SECOND;
     }
-    DateTime::<Utc>::from_timestamp(
-        (whole / Second::one()) as i64,
-        (nanos / Nanosecond::one()) as u32,
-    )
+    DateTime::<Utc>::from_timestamp(whole.value() as i64, nanos.value() as u32)
 }
 
 #[cfg(test)]
