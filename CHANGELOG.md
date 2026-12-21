@@ -3,6 +3,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.1] - 2026-12-21
+### Fix
+- **core**: support continuous UTC in offline DUT1 validation (#58)
+- **core**: select the offline DUT1 limit by UTC date
+- **core**: support continuous UTC in offline DUT1 validation
+
 ## [0.12.0] - 2026-12-21
 ### BREAKING CHANGE
 - Rust quantity inputs and outputs now use qtty 0.10 through affn 0.13. Import tempoch::qtty or align direct qtty dependencies.
