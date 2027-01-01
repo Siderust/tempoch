@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### Rust quantity compatibility
 
 Import units and quantities from `tempoch::qtty` to match this crate's public
-types. [affn 0.13](https://docs.rs/affn/0.13.0/affn/) and
+types. [affn 0.14](https://docs.rs/affn/0.14.0/affn/) and
 [Archive 0.3](https://docs.rs/siderust-archive/0.3.1/siderust_archive/)
 share `qtty` 0.10.1 with `qtty-ffi`. UTC and Earth orientation data can be used directly.
 Align direct `qtty` dependencies to 0.10.1 when exchanging quantities with
