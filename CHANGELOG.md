@@ -3,6 +3,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2027-01-01
+### BREAKING CHANGE
+- use affn 0.14 for the affn types that appear in this
+crate's public API.
+
 ## [0.12.1] - 2026-12-21
 ### Fix
 - **core**: support continuous UTC in offline DUT1 validation (#58)
